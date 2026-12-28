@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.mixin.common.interaction;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;
@@ -40,6 +41,11 @@ public class MixinServerPlayerGameMode {
     @Unique
     private ServerLevel ip_destroyPosLevel;
     
+    // It can be different to the level of destroyPos,
+    // because the player can start destroying another block before the delayed one is destroyed.
+    @Unique
+    private ServerLevel ip_delayedDestroyPosLevel;
+    
     @Unique
     private ServerLevel ip_getActualWorld() {
         BlockManipulationServer.Context redirect =
@@ -57,6 +63,7 @@ public class MixinServerPlayerGameMode {
             "handleBlockBreakAction",
             "destroyAndAck",
             "destroyBlock",
+            "tick",
         },
         at = @At(
             value = "FIELD",
@@ -150,28 +157,29 @@ public class MixinServerPlayerGameMode {
         BlockPos pos, ServerboundPlayerActionPacket.Action action,
         Direction face, int maxY, int sequence, CallbackInfo ci
     ) {
-        ip_destroyPosLevel = ip_getActualWorld();
+        ip_delayedDestroyPosLevel = ip_getActualWorld();
     }
     
-    // use the recorded destroy pos world
-    @Redirect(
-        method = "tick",
-        at = @At(
-            value = "FIELD",
-            opcode = Opcodes.GETFIELD,
-            target = "Lnet/minecraft/server/level/ServerPlayerGameMode;level:Lnet/minecraft/server/level/ServerLevel;"
-        )
-    )
-    private ServerLevel redirectLevelOnTicking(ServerPlayerGameMode instance) {
-        if (ip_destroyPosLevel != null) {
-            return ip_destroyPosLevel;
+    // Use the recorded world of the block that is being destroyed.
+    // The redirection also applies to the methods that are called by ticking.
+    @WrapMethod(method = "tick")
+    private void wrapTick(Operation<Void> original) {
+        ServerLevel destroyingLevel = hasDelayedDestroy ? ip_delayedDestroyPosLevel :
+            isDestroyingBlock ? ip_destroyPosLevel : null;
+        
+        if (destroyingLevel != null && destroyingLevel != level) {
+            BlockManipulationServer.withRedirect(
+                new BlockManipulationServer.Context(destroyingLevel, null), original::call
+            );
         }
-        return level;
-    }
-    
-    @Inject(method = "tick", at = @At("RETURN"))
-    private void onTickingEnd(CallbackInfo ci) {
-        if (!hasDelayedDestroy && !isDestroyingBlock) {
+        else {
+            original.call();
+        }
+        
+        if (!hasDelayedDestroy) {
+            ip_delayedDestroyPosLevel = null;
+        }
+        if (!isDestroyingBlock) {
             ip_destroyPosLevel = null;
         }
     }

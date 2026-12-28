@@ -35,6 +35,7 @@ Upstream uses the stencil buffer and OpenGL calls, which are not available there
 - DimLib is part of the source code (`qouteall.dimlib`), because it has no release for this version. It has the same author and license.
 - The Gravity Changer integration uses the unofficial port. The original mod has no release for this version. `/portal` and the API stay the same.
 - The example data pack uses the block tag `minecraft:supports_bamboo`, which replaces `bamboo_plantable_on`.
+- An upstream bug is fixed: when the server finishes breaking a block with a delay, it now uses the dimension of this block. Before, a block that was mined through a portal could stay, and the block at the same position in the dimension of the player could be broken instead.
 
 ## Known limitations
 
@@ -50,7 +51,6 @@ Upstream uses the stencil buffer and OpenGL calls, which are not available there
 
 These upstream bugs are not fixed by the port:
 
-- When a block that is mined through a portal is finished by the server with a delay, the server uses the dimension of the player.
 - The field `reversible` of custom portal generation has no effect.
 - `/portal tp <entities> <dimension> <position>` ignores the dimension. Use `/execute in <dimension> run portal tp …` instead.
 

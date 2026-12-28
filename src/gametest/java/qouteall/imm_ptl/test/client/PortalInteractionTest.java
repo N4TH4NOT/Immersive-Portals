@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.test.client;
 
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -18,6 +19,12 @@ import net.minecraft.world.phys.Vec3;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 
 import java.util.function.Predicate;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import qouteall.imm_ptl.core.block_manipulation.BlockManipulationServer;
 
 import static qouteall.imm_ptl.test.client.SceneHelper.GROUND;
 import static qouteall.imm_ptl.test.TestPortals.fill;
@@ -66,6 +73,8 @@ public class PortalInteractionTest implements FabricClientGameTest {
                     throw new AssertionError("The mined block did not drop in the Nether");
                 }
             });
+            
+            testDelayedBreaking(context, helper);
             
             // place a block
             BlockPos floorTarget = new BlockPos(0, 100, -3);
@@ -132,6 +141,65 @@ public class PortalInteractionTest implements FabricClientGameTest {
             });
             context.waitTicks(15);
             helper.screenshot("interaction_chest_closed");
+        }
+    }
+    
+    /**
+     * When the client finishes mining earlier than the server, the server breaks the block some ticks later.
+     * The player also starts mining a block in the other dimension in the meantime.
+     */
+    private static void testDelayedBreaking(ClientGameTestContext context, SceneHelper helper) {
+        BlockPos otherPos = new BlockPos(2, GROUND, 0);
+        helper.command("execute in minecraft:the_nether run kill @e[type=item]");
+        setBlockInNether(helper, TARGET, Blocks.DIRT.defaultBlockState());
+        helper.onServer(server -> {
+            // this must not be affected
+            server.overworld().setBlockAndUpdate(TARGET, Blocks.DIRT.defaultBlockState());
+            server.overworld().setBlockAndUpdate(otherPos, Blocks.OBSIDIAN.defaultBlockState());
+            sendBreakingAction(server, Level.NETHER, TARGET, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+        });
+        context.waitTicks(2);
+        helper.onServer(server -> {
+            sendBreakingAction(server, Level.NETHER, TARGET, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+            if (server.getLevel(Level.NETHER).getBlockState(TARGET).isAir()) {
+                throw new AssertionError("The block should not be broken immediately");
+            }
+            sendBreakingAction(server, Level.OVERWORLD, otherPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+        });
+        context.waitTicks(30);
+        expectBlock(context, helper, TARGET, "air after delayed breaking", BlockState::isAir);
+        helper.onServer(server -> {
+            if (!server.overworld().getBlockState(TARGET).is(Blocks.DIRT)) {
+                throw new AssertionError("The block at the same position in the overworld was broken");
+            }
+            int dropNum = server.getLevel(Level.NETHER).getEntities(
+                EntityTypeTest.forClass(ItemEntity.class), e -> e.getItem().is(Items.DIRT)
+            ).size();
+            if (dropNum != 1) {
+                throw new AssertionError("Expected one dropped item in the Nether but found " + dropNum);
+            }
+            sendBreakingAction(server, Level.OVERWORLD, otherPos, ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
+            server.overworld().setBlockAndUpdate(TARGET, Blocks.AIR.defaultBlockState());
+            server.overworld().setBlockAndUpdate(otherPos, Blocks.AIR.defaultBlockState());
+        });
+        context.waitTicks(5);
+    }
+    
+    /** Does the same as the server does when it receives the packet from the client. */
+    private static void sendBreakingAction(
+        MinecraftServer server, ResourceKey<Level> dimension, BlockPos pos, ServerboundPlayerActionPacket.Action action
+    ) {
+        ServerPlayer player = server.getPlayerList().getPlayers().getFirst();
+        ServerboundPlayerActionPacket packet = new ServerboundPlayerActionPacket(action, pos, Direction.SOUTH, 0);
+        if (player.level().dimension() == dimension) {
+            player.connection.handlePlayerAction(packet);
+        }
+        else {
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            ServerboundPlayerActionPacket.STREAM_CODEC.encode(buf, packet);
+            byte[] bytes = new byte[buf.readableBytes()];
+            buf.readBytes(bytes);
+            BlockManipulationServer.RemoteCallables.processPlayerActionPacket(player, dimension, bytes);
         }
     }
     

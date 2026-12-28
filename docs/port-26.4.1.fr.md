@@ -35,6 +35,7 @@ La version amont utilise le tampon de stencil et des appels OpenGL, qui n'y sont
 - DimLib fait partie du code source (`qouteall.dimlib`), car aucune version n'est publiée pour cette version du jeu. L'auteur et la licence sont les mêmes.
 - L'intégration de Gravity Changer utilise le portage non officiel. Le mod d'origine n'est pas publié pour cette version. `/portal` et l'API restent identiques.
 - Le paquet de données d'exemple utilise l'étiquette de blocs `minecraft:supports_bamboo`, qui remplace `bamboo_plantable_on`.
+- Un défaut de la version amont est corrigé : lorsque le serveur termine en différé la destruction d'un bloc, il utilise désormais la dimension de ce bloc. Auparavant, un bloc miné à travers un portail pouvait rester en place, et le bloc situé à la même position dans la dimension de la personne qui joue pouvait être cassé à sa place.
 
 ## Limitations connues
 
@@ -50,7 +51,6 @@ La version amont utilise le tampon de stencil et des appels OpenGL, qui n'y sont
 
 Ces défauts de la version amont ne sont pas corrigés par le portage :
 
-- Lorsqu'un bloc miné à travers un portail est terminé en différé par le serveur, celui-ci utilise la dimension de la personne qui joue.
 - Le champ `reversible` de la génération personnalisée de portails n'a aucun effet.
 - `/portal tp <entités> <dimension> <position>` ignore la dimension. Utilisez `/execute in <dimension> run portal tp …` à la place.
 
