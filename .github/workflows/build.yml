@@ -1,94 +1,92 @@
 name: Build and test
 
+# The complete tests run locally before pushing. This only runs the most important ones, in a single job.
 on:
   push:
     branches: ['main', 'port-*']
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write # for the release
+
 jobs:
   build:
-    name: Build, unit tests and server tests
+    name: Build, test and release
+    # a pull request from a branch of this repository is already tested by the push
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      # GLX is not available on the virtual display
+      SDL_VIDEO_FORCE_EGL: 1
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6
-      - run: sh ./gradlew build runGameTest
-      - uses: actions/upload-artifact@v7
-        with:
-          name: immersive-portals
-          path: build/libs/*.jar
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: build-reports
-          path: |
-            build/reports
-            build/run/gameTest/logs
-            build/run/gameTest/crash-reports
-
-  client:
-    name: Client (${{ matrix.backend }}, ${{ matrix.mods }}, ${{ matrix.tests.name }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [vulkan, opengl]
-        mods: [none]
-        tests:
-          - { name: rendering 1, filter: PortalRenderingTest, scenes: 'same_dimension|nether|end|recursive|^mirror|scaled|rotated|round_and_fuse_view|translucent' }
-          - { name: rendering 2, filter: PortalRenderingTest, scenes: 'entities|lamps|facing_mirrors|block_outline|third_person|glowing_and_particles|underwater|sky_and_rain|touching' }
-          - { name: teleportation, filter: PortalTeleportationTest }
-          - { name: interaction, filter: 'PortalInteractionTest|PortalWandTest|DedicatedServerTest' }
-          - { name: generation, filter: 'PortalGenerationTest|PortalCommandTest' }
-          - { name: worlds, filter: 'GlobalPortalTest|DimensionStackTest|ClientFeatureTest' }
-        include:
-          - { backend: vulkan, mods: sodium, tests: { name: rendering, filter: PortalRenderingTest } }
-          - { backend: opengl, mods: sodium, tests: { name: rendering, filter: PortalRenderingTest } }
-          - { backend: vulkan, mods: iris, tests: { name: rendering, filter: PortalRenderingTest } }
-          - { backend: vulkan, mods: gravity_changer, tests: { name: gravity, filter: GravityChangerTest } }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-      - uses: gradle/actions/setup-gradle@v6
+      - name: Build, unit tests and server tests
+        run: sh ./gradlew build runGameTest
       - name: Install a virtual display and software graphics drivers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libgl1-mesa-dri libglx-mesa0 libegl1
-      - name: Run the client tests
-        env:
-          BACKEND: ${{ matrix.backend }}
-          MODS: ${{ matrix.mods }}
-          FILTER: ${{ matrix.tests.filter }}
-          SCENES: ${{ matrix.tests.scenes }}
+      - name: Client tests on Vulkan
+        run: >
+          xvfb-run -a -s '-screen 0 1280x1024x24' sh ./gradlew runClientGameTest
+          -PgraphicsBackend=vulkan -PallowSoftwareVulkan
+          '-PtestFilter=PortalRenderingTest|PortalTeleportationTest|PortalInteractionTest|DedicatedServerTest'
+          '-PtestScenes=^(nether|recursive|mirror|scaled|translucent|entities|walk_nether|walk_scaled|fall_loop)$'
+      - name: Client tests on OpenGL
+        run: >
+          xvfb-run -a -s '-screen 0 1280x1024x24' sh ./gradlew runClientGameTest
+          -PgraphicsBackend=opengl
+          '-PtestFilter=PortalRenderingTest'
+          '-PtestScenes=^(nether|recursive|mirror)$'
+      - name: Keep only the last screenshots
+        if: failure()
         run: |
-          options=("-PgraphicsBackend=$BACKEND" "-PallowSoftwareVulkan" "-PtestFilter=$FILTER")
-          if [ -n "$SCENES" ]; then options+=("-PtestScenes=$SCENES"); fi
-          if [ "$MODS" != none ]; then options+=("-Penable_$MODS=true"); fi
-          xvfb-run -a -s '-screen 0 1280x1024x24' sh ./gradlew runClientGameTest "${options[@]}"
+          cd build/run/clientGameTest/screenshots 2>/dev/null || exit 0
+          ls -t | tail -n +4 | xargs -r -d '\n' rm --
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: failure()
         with:
-          name: client-${{ matrix.backend }}-${{ matrix.mods }}-${{ strategy.job-index }}
+          name: failure
           path: |
+            build/reports/tests
+            build/run/gameTest/logs/latest.log
+            build/run/clientGameTest/logs/latest.log
             build/run/clientGameTest/screenshots
-            build/run/clientGameTest/logs
-            build/run/clientGameTest/crash-reports
           if-no-files-found: ignore
+          retention-days: 3
+
+      # A new release is published when there is no tag for the version in gradle.properties.
+      - name: Publish a release if the version is new
+        if: github.event_name == 'push' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'port-26.4.1')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          property() { sed -n "s/^$1=//p" gradle.properties | tr -d '[:space:]'; }
+          version=$(property mod_version)
+          tag="v$version-mc$(property minecraft_version)"
+          if [ -n "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")" ]; then
+            echo "$tag is already released."
+            exit 0
+          fi
+          options=()
+          case "$version" in *-*) options+=(--prerelease);; esac
+          # the links in the changelog are relative to the repository
+          grep -v 'changelog.fr.md' changelog.md | sed "s#](docs/#](https://github.com/$GH_REPO/blob/$tag/docs/#g" > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" build/libs/*-fabric.jar \
+            --target "$GITHUB_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" "${options[@]}"

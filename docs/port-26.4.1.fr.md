@@ -70,7 +70,13 @@ Options de `runClientGameTest` :
 - `-PallowSoftwareVulkan` autorise les pilotes Vulkan qui s'exécutent sur le processeur.
 - `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods.
 
-Les captures d'écran se trouvent dans `build/run/clientGameTest/screenshots`. Le workflow `.github/workflows/build.yml` lance tous ces tests avec des pilotes logiciels.
+Les captures d'écran se trouvent dans `build/run/clientGameTest/screenshots`. Lancez les tests complets en local avant d'envoyer les commits.
+
+Le workflow `.github/workflows/build.yml` lance la compilation, les tests unitaires, les tests serveur et seulement les tests client les plus importants, dans une seule tâche avec des pilotes logiciels. Il n'envoie un artefact qu'en cas d'échec, et celui-ci est supprimé après 3 jours.
+
+### Releases
+
+Une fois les tests réussis sur `port-26.4.1` ou sur la branche par défaut, le workflow publie une release avec le fichier jar si la version est nouvelle. Pour publier une release, modifiez `mod_version` dans `gradle.properties` et mettez à jour `changelog.md`. Le tag est `v<mod_version>-mc<minecraft_version>`. Les versions avec un suffixe comme `-alpha.7` sont marquées comme préversions.
 
 ### Ce qui a été vérifié
 

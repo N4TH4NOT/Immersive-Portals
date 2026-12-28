@@ -70,7 +70,13 @@ Options of `runClientGameTest`:
 - `-PallowSoftwareVulkan` allows Vulkan drivers that run on the CPU.
 - `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods.
 
-The screenshots are in `build/run/clientGameTest/screenshots`. The workflow `.github/workflows/build.yml` runs all of these tests with software drivers.
+The screenshots are in `build/run/clientGameTest/screenshots`. Run the complete tests locally before pushing.
+
+The workflow `.github/workflows/build.yml` runs the build, the unit tests, the server tests and only the most important client tests, in a single job with software drivers. It only uploads an artifact when it fails, and deletes it after 3 days.
+
+### Releases
+
+After the tests succeed on `port-26.4.1` or on the default branch, the workflow publishes a release with the jar file if the version is new. To publish a release, change `mod_version` in `gradle.properties` and update `changelog.md`. The tag is `v<mod_version>-mc<minecraft_version>`. Versions with a suffix such as `-alpha.7` are marked as pre-releases.
 
 ### What was checked
 
