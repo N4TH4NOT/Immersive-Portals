@@ -16,6 +16,8 @@ This mod changes a lot of underlying Minecraft mechanics. This mod allows the cl
 
 This branch targets Minecraft Java 26.4.1 with Fabric. See [the notes of the port](docs/port-26.4.1.md) for the supported versions, the known limitations and the tests.
 
+To generate structures that are larger on the inside, see [structures with impossible geometry](docs/non-euclidean-structures.md).
+
 ## API
 
 This mod also provides some API for:

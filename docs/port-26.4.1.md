@@ -15,6 +15,8 @@ This describes the port of Immersive Portals from the upstream 1.21.3 snapshot (
 | Sodium (optional) | 0.9.4 |
 | Iris (optional) | 1.12.5 |
 | Gravity Changer, unofficial port (optional) | 1.5.4-beta.1 |
+| Presence Footsteps (optional) | 1.15.0+26.4 |
+| Sound Physics Remastered (optional) | 1.5.5+26.4.1 |
 
 Other versions of Sodium and Iris are rejected by the loader, because the compatibility code depends on their internals.
 
@@ -37,6 +39,17 @@ Upstream uses the stencil buffer and OpenGL calls, which are not available there
 - The example data pack uses the block tag `minecraft:supports_bamboo`, which replaces `bamboo_plantable_on`.
 - An upstream bug is fixed: when the server finishes breaking a block with a delay, it now uses the dimension of this block. Before, a block that was mined through a portal could stay, and the block at the same position in the dimension of the player could be broken instead.
 
+### Going through a portal is not noticeable
+
+Upstream interrupts some movements, animations and sounds when something goes through a portal. This is changed, also in third person and for what other players see:
+
+- Players, mobs, vehicles, items and projectiles keep their position, speed and animation. Other players and entities are no longer interpolated from the old position or created again.
+- Projectiles no longer hit what is hidden behind a portal, and no longer skip what is right behind it on the other side.
+- Entities can be attacked and used through several portals.
+- Sounds come from where their source is seen. Playing sounds move with the listener. Presence Footsteps and Sound Physics Remastered use the same positions, and the latter sees the blocks as the player sees them.
+- A portal can be exactly on a wall. It does not flicker, and the wall behind it does not push the player. The portal property `flickersOnBlocks` turns the flickering on.
+- Portals that are saved in structures follow the structure. See [structures with impossible geometry](non-euclidean-structures.md).
+
 ## Known limitations
 
 - The graphics API of the game has no occlusion queries. A portal that is behind a wall is still rendered if it is in the view. The options `visibilityPrediction` and `useDepthClampForPortalRendering` have no effect.
@@ -47,6 +60,8 @@ Upstream uses the stencil buffer and OpenGL calls, which are not available there
   - effects that use the previous frame can leave traces in portals, and effects in screen space can show a thin line at the edge of portals.
 - The experimental Iris portal renderer of upstream is not ported, because it needs the stencil buffer.
 - The glowing outline of entities is not rendered inside portals (same as upstream).
+- When a player is close to a portal and looks along it, a part of the outline of the targeted block behind the portal can be missing.
+- Sounds go through up to 3 portals, and only through portals that are up to 64 blocks away.
 - A chunk section that comes into a view for the first time can be missing for a moment, until it is compiled. The game does the same without portals.
 
 These upstream bugs are not fixed by the port:
@@ -68,7 +83,11 @@ Options of `runClientGameTest`:
 - `-PtestScenes=<regex>` selects scenes of these classes, for example `mirror`.
 - `-PgraphicsBackend=vulkan` or `-PgraphicsBackend=opengl`
 - `-PallowSoftwareVulkan` allows Vulkan drivers that run on the CPU.
-- `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods.
+- `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods. `-Penable_sound_mods=true` installs Presence Footsteps and Sound Physics Remastered.
+
+`SeamlessnessTest` goes through a corridor with and without a portal. It compares every picture, position, animation and sound position. The scenes with a wall right behind the portal only compare the values, because the wall changes the light. `StructureTest` visits houses that were generated with the terrain.
+
+The title of the window shows the test and the scene.
 
 The screenshots are in `build/run/clientGameTest/screenshots`. Run the complete tests locally before pushing.
 
@@ -76,7 +95,7 @@ The workflow `.github/workflows/build.yml` runs the build, the unit tests, the s
 
 ### Releases
 
-After the tests succeed on the default branch, the workflow publishes a release with the jar file if the version is new. To publish a release, change `mod_version` in `gradle.properties` and update `changelog.md`. The tag is `v<mod_version>-mc<minecraft_version>`. Versions with a suffix such as `-alpha.7` are marked as pre-releases.
+After the tests succeed on the default branch, the workflow publishes a release with the jar file if the version is new. To publish a release, change `mod_version` in `gradle.properties` and update `changelog.md`. The tag is `v<mod_version>-mc<minecraft_version>`. Versions with a suffix such as `-alpha.8` are marked as pre-releases.
 
 ### What was checked
 

@@ -15,6 +15,8 @@ Ce document décrit le portage d'Immersive Portals depuis l'instantané amont 1.
 | Sodium (facultatif) | 0.9.4 |
 | Iris (facultatif) | 1.12.5 |
 | Gravity Changer, portage non officiel (facultatif) | 1.5.4-beta.1 |
+| Presence Footsteps (facultatif) | 1.15.0+26.4 |
+| Sound Physics Remastered (facultatif) | 1.5.5+26.4.1 |
 
 Le chargeur refuse les autres versions de Sodium et d'Iris, car le code de compatibilité dépend de leur fonctionnement interne.
 
@@ -37,6 +39,17 @@ La version amont utilise le tampon de stencil et des appels OpenGL, qui n'y sont
 - Le paquet de données d'exemple utilise l'étiquette de blocs `minecraft:supports_bamboo`, qui remplace `bamboo_plantable_on`.
 - Un défaut de la version amont est corrigé : lorsque le serveur termine en différé la destruction d'un bloc, il utilise désormais la dimension de ce bloc. Auparavant, un bloc miné à travers un portail pouvait rester en place, et le bloc situé à la même position dans la dimension de la personne qui joue pouvait être cassé à sa place.
 
+### Le passage d'un portail est indiscernable
+
+La version amont interrompt certains mouvements, animations et sons lors du passage d'un portail. C'est changé, y compris à la troisième personne et pour ce que voient les autres :
+
+- Les joueurs, créatures, véhicules, objets et projectiles gardent leur position, leur vitesse et leur animation. Les autres joueurs et entités ne sont plus interpolés depuis l'ancienne position ni recréés.
+- Les projectiles ne touchent plus ce qui est caché derrière un portail, et ne sautent plus ce qui se trouve juste après, de l'autre côté.
+- On peut attaquer et utiliser les entités à travers plusieurs portails.
+- Les sons viennent de l'endroit où l'on voit leur source. Les sons en cours suivent la personne qui écoute. Presence Footsteps et Sound Physics Remastered utilisent les mêmes positions, et ce dernier perçoit les blocs tels qu'on les voit.
+- Un portail peut être posé exactement sur un mur. Il ne scintille pas, et le mur derrière lui ne repousse personne. La propriété `flickersOnBlocks` du portail active le scintillement.
+- Les portails enregistrés dans des structures suivent la structure. Voir [les structures à géométrie impossible](non-euclidean-structures.fr.md).
+
 ## Limitations connues
 
 - L'API graphique du jeu n'a pas de requêtes d'occlusion. Un portail caché derrière un mur est tout de même rendu s'il est dans le champ de vision. Les options `visibilityPrediction` et `useDepthClampForPortalRendering` n'ont aucun effet.
@@ -47,6 +60,8 @@ La version amont utilise le tampon de stencil et des appels OpenGL, qui n'y sont
   - les effets qui utilisent l'image précédente peuvent laisser des traces dans les portails, et les effets en espace écran peuvent montrer un fin liseré au bord des portails.
 - Le moteur de rendu expérimental des portails pour Iris n'est pas porté, car il a besoin du tampon de stencil.
 - Le contour lumineux des entités n'est pas rendu à l'intérieur des portails (comme dans la version amont).
+- Tout près d'un portail, en regardant le long de celui-ci, une partie du contour du bloc visé derrière le portail peut manquer.
+- Les sons traversent au plus 3 portails, situés à 64 blocs au maximum.
 - Une section de tronçon qui entre pour la première fois dans une vue peut manquer un court instant, le temps d'être compilée. Le jeu fait de même sans portail.
 
 Ces défauts de la version amont ne sont pas corrigés par le portage :
@@ -68,7 +83,11 @@ Options de `runClientGameTest` :
 - `-PtestScenes=<regex>` sélectionne des scènes de ces classes, par exemple `mirror`.
 - `-PgraphicsBackend=vulkan` ou `-PgraphicsBackend=opengl`
 - `-PallowSoftwareVulkan` autorise les pilotes Vulkan qui s'exécutent sur le processeur.
-- `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods.
+- `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods. `-Penable_sound_mods=true` installe Presence Footsteps et Sound Physics Remastered.
+
+`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. Les scènes avec un mur juste derrière le portail ne comparent que les valeurs, car le mur modifie la lumière. `StructureTest` visite des maisons générées avec le terrain.
+
+Le titre de la fenêtre indique le test et la scène.
 
 Les captures d'écran se trouvent dans `build/run/clientGameTest/screenshots`. Lancez les tests complets en local avant d'envoyer les commits.
 
@@ -76,7 +95,7 @@ Le workflow `.github/workflows/build.yml` lance la compilation, les tests unitai
 
 ### Releases
 
-Une fois les tests réussis sur la branche par défaut, le workflow publie une release avec le fichier jar si la version est nouvelle. Pour publier une release, modifiez `mod_version` dans `gradle.properties` et mettez à jour `changelog.md`. Le tag est `v<mod_version>-mc<minecraft_version>`. Les versions avec un suffixe comme `-alpha.7` sont marquées comme préversions.
+Une fois les tests réussis sur la branche par défaut, le workflow publie une release avec le fichier jar si la version est nouvelle. Pour publier une release, modifiez `mod_version` dans `gradle.properties` et mettez à jour `changelog.md`. Le tag est `v<mod_version>-mc<minecraft_version>`. Les versions avec un suffixe comme `-alpha.8` sont marquées comme préversions.
 
 ### Ce qui a été vérifié
 

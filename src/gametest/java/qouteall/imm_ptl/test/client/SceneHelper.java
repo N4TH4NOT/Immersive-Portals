@@ -78,6 +78,11 @@ public class SceneHelper implements AutoCloseable {
     
     private int sceneCount = 0;
     
+    private final String testName = StackWalker.getInstance().walk(frames -> frames
+        .map(StackWalker.StackFrame::getClassName).filter(name -> !name.equals(SceneHelper.class.getName()))
+        .findFirst().map(name -> name.substring(name.lastIndexOf('.') + 1)).orElse("")
+    );
+    
     public SceneHelper(ClientGameTestContext context) {
         this(context, false, false);
     }
@@ -249,6 +254,8 @@ public class SceneHelper implements AutoCloseable {
         int x = 1000 * sceneCount;
         sceneCount++;
         if (SCENES.matcher(name).find()) {
+            // shows what is being tested, because several clients can run at the same time
+            context.runOnClient(client -> client.getWindow().setTitle(testName + " - " + name));
             scene.accept(x);
         }
     }

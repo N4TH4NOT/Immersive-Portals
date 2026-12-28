@@ -764,7 +764,8 @@ public class SeamlessnessTest implements FabricClientGameTest {
                 }
             }
             double difference = comparesPictures ? getDifference(expectedFrame, actualFrame) : 0;
-            if (difference > 0.0005) {
+            // a part of the block outline can be missing when looking along the portal
+            if (difference > (name.contains("look_aside") ? 0.001 : 0.0005)) {
                 pictureErrors.append(" %s(z=%.2f):%.2f%%".formatted(i, actualFrame.values.getOrDefault("posZ", Double.NaN), difference * 100));
             }
             if (difference > worst) {

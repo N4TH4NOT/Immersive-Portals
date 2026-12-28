@@ -11,6 +11,9 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
@@ -186,6 +189,35 @@ public class PortalServerTest {
                 helper.assertBlockPresent(Blocks.AIR, new BlockPos(3, 3, 4));
             })
             .thenSucceed();
+    }
+    
+    /** An arrow moves about 3 blocks in one tick. */
+    @GameTest
+    public void arrowHitsWhatIsVisible(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = 0; x < 8; x++) {
+            for (int y = 0; y < 4; y++) {
+                helper.setBlock(x, y, 3, Blocks.STONE);
+            }
+        }
+        TestPortals.spawnPortal(
+            level, helper.absoluteVec(new Vec3(2, 1.5, 4)), 2, 3,
+            level.dimension(), helper.absoluteVec(new Vec3(6, 1.5, 3)), portal -> {}
+        );
+        Mob hidden = helper.spawnWithNoFreeWill(EntityTypes.PIG, new Vec3(2, 0, 2));
+        Mob visible = helper.spawnWithNoFreeWill(EntityTypes.PIG, new Vec3(6, 0, 1.8));
+        hidden.setNoGravity(true);
+        visible.setNoGravity(true);
+        
+        Arrow arrow = EntityTypes.ARROW.create(level, EntitySpawnReason.COMMAND);
+        arrow.snapTo(helper.absoluteVec(new Vec3(2, 0.5, 6.5)), 180, 0);
+        arrow.setDeltaMovement(0, 0, -3);
+        level.addFreshEntity(arrow);
+        
+        helper.succeedWhen(() -> {
+            helper.assertTrue(visible.getHealth() < visible.getMaxHealth(), "The visible mob was not hit");
+            helper.assertTrue(hidden.getHealth() == hidden.getMaxHealth(), "The hidden mob was hit");
+        });
     }
     
     /** Every point must be connected to the same part of the structure as before. */

@@ -1,0 +1,47 @@
+# Structures with impossible geometry
+
+[Version française](non-euclidean-structures.fr.md)
+
+This explains how to build structures that are generated with the terrain and contain portals that players cannot notice: houses that are larger on the inside, corridors that lead back into themselves and so on.
+
+## Example
+
+`examples/folded_house` is a data pack with a small house whose room is much larger. Copy the folder into the `datapacks` folder of a new world, then use `/locate structure folded_house:folded_house` or `/place structure folded_house:folded_house`.
+
+The house and its room are in the same structure file. The room is 9 blocks below the house, under the ground. The blocks between them are not part of the file, so the terrain stays there.
+
+## Build your own structure
+
+1. Build the visible part and the hidden part close to each other, for example the room below the house. A structure block can save up to 48×48×48 blocks.
+2. Create the portal between them, for example with `/portal make_portal`, then use `/portal complete_bi_way_portal`. The portal must work in both directions. Otherwise the players cannot see themselves and cannot go back.
+3. Put structure voids where the terrain should stay.
+4. Save it with a structure block with "Include entities" turned on.
+5. Use it in a jigsaw structure of a data pack, as in the example.
+
+When the structure is generated, its portals follow it. They also work when the structure is rotated or mirrored.
+
+If the destination is inside the saved box and in the same dimension, it moves with the structure. Otherwise it stays at the same coordinates of the world. To choose it yourself, look at the portal and use one of these commands:
+
+- `/portal nbt {structureDestination:"relative"}` moves the destination with the structure, even if it is outside of the box or in another dimension.
+- `/portal nbt {structureDestination:"absolute"}` always keeps the destination.
+
+## Make the portals unnoticeable
+
+- **Do not rotate the view.** Prefer portals that only move the player. The game shades the sides of blocks differently for north, east, up and so on, so the brightness of a wall changes in a rotated portal. Build the hidden part in the direction in which it is seen.
+- **Use the same light on both sides.** Light does not go through portals. Close to the portal, the light level should be the same on both sides.
+- **Leave one block of air behind the portal**, on both sides. A portal can be exactly on a wall, but a full block right behind it makes the blocks next to it a bit darker.
+- **Use the same floor on both sides**, because the sound of footsteps depends on it.
+- **Do not scale.** The size of the player would change.
+
+## Flickering portals
+
+A portal that is exactly on the surface of a block is displayed without flickering. If you want the flickering, look at the portal and use `/portal nbt {flickersOnBlocks:true}`.
+
+## What still reveals a portal
+
+- The coordinates on the F3 screen, maps, compasses and the locator bar.
+- Shading in rotated portals and the light close to portals, as described above.
+- The glowing outline of entities is not visible through a portal.
+- Voice chat mods use the real positions of the players.
+- The start and end pose of an animated portal follow a rotated structure, but other animation settings are not changed.
+- Nether portals and mirrors that break with their frame remember the original position of the frame. Use normal portals in structures.

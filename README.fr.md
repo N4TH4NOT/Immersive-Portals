@@ -16,6 +16,8 @@ Ce mod modifie beaucoup de mécanismes internes de Minecraft. Le client peut cha
 
 Cette branche cible Minecraft Java 26.4.1 avec Fabric. Les [notes du portage](docs/port-26.4.1.fr.md) indiquent les versions prises en charge, les limitations connues et les tests.
 
+Pour générer des structures plus grandes à l'intérieur, voir [les structures à géométrie impossible](docs/non-euclidean-structures.fr.md).
+
 ## API
 
 Ce mod fournit aussi une API pour :
