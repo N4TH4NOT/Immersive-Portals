@@ -59,6 +59,10 @@ public class WorldRenderInfo {
     
     public final boolean doRenderHand;
     
+    /**
+     * This only affects the rotation of the view bobbing.
+     * Its translation is included in the position of the camera.
+     */
     public final boolean enableViewBobbing;
     
     public final boolean doRenderSky;

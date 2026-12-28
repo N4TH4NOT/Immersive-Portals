@@ -297,10 +297,6 @@ public abstract class MixinEntity implements IEEntity, ImmPtlEntityExtension {
         if (ip_portalCollisionHandler != null) {
             ip_portalCollisionHandler.update(this_);
         }
-        
-        if (level.isClientSide()) {
-            IPMcHelper.onClientEntityTick(this_);
-        }
     }
     
     @Override

@@ -64,8 +64,6 @@ public class RenderStates {
     
     public static long renderStartNanoTime;
     
-    public static double viewBobFactor;
-    
     /**
      * The projection matrix that the world is currently being rendered with.
      * It includes the view bobbing and the clipping plane of the portal. {@link qouteall.imm_ptl.core.render.FrontClipping}
@@ -107,8 +105,6 @@ public class RenderStates {
         
         renderStartNanoTime = System.nanoTime();
         
-        updateViewBobbingFactor(cameraEntity);
-        
         originalCamera = MyRenderHelper.client.gameRenderer.mainCamera();
         
         updateIsLaggy();
@@ -145,55 +141,6 @@ public class RenderStates {
                     isLaggy = true;
                 }
             }
-        }
-    }
-    
-    private static void updateViewBobbingFactor(Entity cameraEntity) {
-//        if (!IrisInterface.invoker.isIrisPresent()) {
-//            if (renderedScalingPortal) {
-//                setViewBobFactor(0);
-//                renderedScalingPortal = false;
-//                return;
-//            }
-//        }
-        
-        Vec3 cameraPosVec = cameraEntity.getEyePosition(getPartialTick());
-        double minPortalDistance = CHelper.getClientNearbyPortals(16)
-            .map(portal -> portal.getDistanceToNearestPointInPortal(cameraPosVec))
-            .min(Double::compareTo).orElse(100.0);
-        if (minPortalDistance < 2) {
-            if (minPortalDistance < 1) {
-                setViewBobFactor(0);
-            }
-            else {
-                setViewBobFactor(minPortalDistance - 1);
-            }
-        }
-        else {
-            setViewBobFactor(1);
-        }
-    }
-    
-    public static double getViewBobbingOffsetMultiplier() {
-        if (!IPGlobal.viewBobbingReduce) {
-            return 1;
-        }
-    
-        if (!WorldRenderInfo.isViewBobbingEnabled()) {
-            return 0;
-        }
-        
-        double allScaling = PortalRendering.getExtraModelViewScaling();
-        
-        return viewBobFactor * allScaling;
-    }
-    
-    private static void setViewBobFactor(double arg) {
-        if (arg < viewBobFactor) {
-            viewBobFactor = arg;
-        }
-        else {
-            viewBobFactor = Mth.lerp(0.1, viewBobFactor, arg);
         }
     }
     

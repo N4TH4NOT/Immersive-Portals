@@ -11,6 +11,7 @@
     "fabric-client-gametest": [
       "qouteall.imm_ptl.test.client.PortalRenderingTest",
       "qouteall.imm_ptl.test.client.PortalTeleportationTest",
+      "qouteall.imm_ptl.test.client.SeamlessnessTest",
       "qouteall.imm_ptl.test.client.PortalInteractionTest",
       "qouteall.imm_ptl.test.client.PortalGenerationTest",
       "qouteall.imm_ptl.test.client.PortalCommandTest",
@@ -24,5 +25,8 @@
   },
   "depends": {
     "immersive_portals": "*"
-  }
+  },
+  "mixins": [
+    "imm_ptl_test.mixins.json"
+  ]
 }

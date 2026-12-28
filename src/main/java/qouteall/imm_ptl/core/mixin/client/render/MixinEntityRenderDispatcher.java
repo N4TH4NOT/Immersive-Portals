@@ -1,5 +1,8 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.world.entity.Entity;
@@ -24,5 +27,13 @@ public class MixinEntityRenderDispatcher {
         if (!CrossPortalEntityRenderer.shouldRenderEntityNow(entity)) {
             cir.setReturnValue(false);
         }
+    }
+    
+    @WrapOperation(
+        method = "distanceToSqr",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;position()Lnet/minecraft/world/phys/Vec3;")
+    )
+    private Vec3 wrapPosition(Entity instance, Operation<Vec3> original) {
+        return CrossPortalEntityRenderer.getPosForDistanceToCamera(original.call(instance));
     }
 }

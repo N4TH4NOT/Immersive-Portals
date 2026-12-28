@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "qouteall.imm_ptl.test.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ClientAvatarStateAccessor",
+    "MixinDeltaTrackerTimer"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

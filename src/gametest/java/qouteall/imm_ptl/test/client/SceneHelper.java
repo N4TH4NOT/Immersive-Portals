@@ -127,13 +127,13 @@ public class SceneHelper implements AutoCloseable {
         setSingleplayer(worldSave.open());
     }
     
-    /** Runs a command as the server console. */
     /** Leaves the dedicated server and joins it again. */
     public void reconnect() {
         ((TestDedicatedServerConnection) connection).close();
         connection = dedicatedServer.connect();
     }
     
+    /** Runs a command as the server console. */
     public void command(String command) {
         server.runCommand(command);
     }

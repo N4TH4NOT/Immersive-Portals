@@ -29,6 +29,7 @@ import qouteall.imm_ptl.core.ScaleUtils;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
 import qouteall.imm_ptl.core.mixin.common.collision.IEEntity_Collision;
+import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
 import qouteall.q_misc_util.Helper;
@@ -418,6 +419,11 @@ public class CollisionHelper {
                 AABB entityBoundingBoxStretched = getStretchedBoundingBox(entity);
                 for (Portal globalPortal : globalPortals) {
                     AABB globalPortalBoundingBox = globalPortal.getBoundingBox();
+                    if (world.isClientSide()) {
+                        updateNearbyPortalForRendering(
+                            entity, globalPortal, entityBoundingBoxStretched, globalPortalBoundingBox
+                        );
+                    }
                     if (entityBoundingBoxStretched.intersects(globalPortalBoundingBox)) {
                         if (canCollideWithPortal(entity, globalPortal, partialTick)) {
                             ((IEEntity) entity).ip_notifyCollidingWithPortal(globalPortal);
@@ -428,6 +434,15 @@ public class CollisionHelper {
         }
         
         Profiler.get().pop();
+    }
+    
+    @Environment(EnvType.CLIENT)
+    private static void updateNearbyPortalForRendering(
+        Entity entity, Portal portal, AABB entityBox, AABB portalBox
+    ) {
+        if (CrossPortalEntityRenderer.getModelBox(entityBox, entity).intersects(portalBox)) {
+            CrossPortalEntityRenderer.addNearbyPortal(entity, portal);
+        }
     }
     
     public static void init() {
@@ -453,6 +468,7 @@ public class CollisionHelper {
     @Environment(EnvType.CLIENT)
     private static void updateClientCollidingStatus() {
         if (ClientWorldLoader.getIsInitialized()) {
+            CrossPortalEntityRenderer.cleanUp();
             for (ClientLevel world : ClientWorldLoader.getClientWorlds()) {
                 updateCollidingPortalForWorld(world, 0);
             }
@@ -480,6 +496,9 @@ public class CollisionHelper {
                     return;
                 }
                 AABB entityBoxStretched = getStretchedBoundingBox(entity);
+                if (entity.level().isClientSide()) {
+                    updateNearbyPortalForRendering(entity, portal, entityBoxStretched, portalBoundingBox);
+                }
                 if (!entityBoxStretched.intersects(portalBoundingBox)) {
                     return;
                 }

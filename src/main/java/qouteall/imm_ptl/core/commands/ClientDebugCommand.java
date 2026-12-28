@@ -601,11 +601,6 @@ public class ClientDebugCommand {
         );
         registerSwitchCommand(
             builder,
-            "view_bob_reduce",
-            cond -> IPGlobal.viewBobbingReduce = cond
-        );
-        registerSwitchCommand(
-            builder,
             "portal_rendering_cave_culling",
             cond -> MyGameRenderer.enablePortalCaveCulling = cond
         );

@@ -223,7 +223,7 @@ public class PortalUtils {
             Portal portal = portalHit.get().getFirst();
             
             Vec3 newStartingPoint = portal.transformPoint(rtResult.hitPos())
-                .add(rtResult.surfaceNormal().scale(-0.001));
+                .add(portal.transformLocalVecNonScale(rtResult.surfaceNormal()).scale(-0.001));
             Vec3 newDirection = portal.transformLocalVecNonScale(direction);
             double restDistance = maxDistance - portalDistance;
             if (restDistance < 0) {

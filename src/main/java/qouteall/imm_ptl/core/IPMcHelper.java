@@ -101,11 +101,6 @@ public class IPMcHelper {
         );
     }
     
-    //avoid dedicated server crash
-    public static void onClientEntityTick(Entity entity) {
-        CrossPortalEntityRenderer.onEntityTickClient(entity);
-    }
-    
     /**
      * Returns all portals intersecting the line from start->end.
      *

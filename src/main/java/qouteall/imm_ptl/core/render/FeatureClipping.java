@@ -39,33 +39,33 @@ public class FeatureClipping {
         TextFeatureRenderer.TYPE, ShadowFeatureRenderer.TYPE, LeashFeatureRenderer.TYPE
     );
     
-    private static @Nullable Vector4fc planeForSubmitting;
+    private static List<Vector4fc> planesForSubmitting = List.of();
     
-    private static final Map<SubmitNode, Vector4fc> planeOfNode = new IdentityHashMap<>();
+    private static final Map<SubmitNode, List<Vector4fc>> planesOfNode = new IdentityHashMap<>();
     
-    private static @Nullable Vector4fc planeForBuilding;
+    private static List<Vector4fc> planesForBuilding = List.of();
     private static @Nullable ClippingVertexConsumer currentConsumer;
     
     /**
      * The features submitted in the action will be clipped.
      *
-     * @param plane The xyz is the normal, which points to the side that's not clipped.
-     *              It's relative to the camera position, same as the submitted features.
+     * @param planes The xyz is the normal, which points to the side that's not clipped.
+     *               It's relative to the camera position, same as the submitted features.
      */
-    public static void withClipping(@Nullable Vector4fc plane, Runnable submitting) {
-        Vector4fc oldPlane = planeForSubmitting;
-        planeForSubmitting = plane;
+    public static void withClipping(List<Vector4fc> planes, Runnable submitting) {
+        List<Vector4fc> oldPlanes = planesForSubmitting;
+        planesForSubmitting = planes;
         try {
             submitting.run();
         }
         finally {
-            planeForSubmitting = oldPlane;
+            planesForSubmitting = oldPlanes;
         }
     }
     
     public static void onSubmit(SubmitNode node) {
-        if (planeForSubmitting != null && !UNAFFECTED_FEATURES.contains(node.featureType())) {
-            planeOfNode.put(node, planeForSubmitting);
+        if (!planesForSubmitting.isEmpty() && !UNAFFECTED_FEATURES.contains(node.featureType())) {
+            planesOfNode.put(node, planesForSubmitting);
         }
     }
     
@@ -73,7 +73,7 @@ public class FeatureClipping {
      * The vertices of all submitted features have been built.
      */
     public static void onFinishBuilding() {
-        planeOfNode.clear();
+        planesOfNode.clear();
     }
     
     /**
@@ -82,26 +82,26 @@ public class FeatureClipping {
     public static <Submit extends SubmitNode> void buildGroup(
         List<Submit> submits, Consumer<List<Submit>> buildingFunc
     ) {
-        if (planeOfNode.isEmpty()) {
+        if (planesOfNode.isEmpty()) {
             buildingFunc.accept(submits);
             return;
         }
         
         int begin = 0;
         while (begin < submits.size()) {
-            Vector4fc plane = planeOfNode.get(submits.get(begin));
+            List<Vector4fc> planes = planesOfNode.get(submits.get(begin));
             int end = begin + 1;
-            while (end < submits.size() && planeOfNode.get(submits.get(end)) == plane) {
+            while (end < submits.size() && planesOfNode.get(submits.get(end)) == planes) {
                 end++;
             }
             
-            planeForBuilding = plane;
+            planesForBuilding = planes == null ? List.of() : planes;
             try {
                 buildingFunc.accept(submits.subList(begin, end));
                 finishCurrentConsumer();
             }
             finally {
-                planeForBuilding = null;
+                planesForBuilding = List.of();
                 currentConsumer = null;
             }
             
@@ -115,13 +115,13 @@ public class FeatureClipping {
      */
     public static void finishCurrentConsumer() {
         if (currentConsumer != null) {
-            currentConsumer.finishPrimitive();
+            currentConsumer.finish();
             currentConsumer = null;
         }
     }
     
     public static VertexConsumer wrapVertexConsumer(VertexConsumer vertexConsumer, RenderType renderType) {
-        if (planeForBuilding == null) {
+        if (planesForBuilding.isEmpty()) {
             return vertexConsumer;
         }
         
@@ -130,7 +130,11 @@ public class FeatureClipping {
             return vertexConsumer;
         }
         
-        currentConsumer = new ClippingVertexConsumer(vertexConsumer, topology, planeForBuilding);
+        for (Vector4fc plane : planesForBuilding) {
+            currentConsumer = new ClippingVertexConsumer(
+                currentConsumer == null ? vertexConsumer : currentConsumer, topology, plane
+            );
+        }
         return currentConsumer;
     }
     
@@ -183,6 +187,13 @@ public class FeatureClipping {
             outputClipped();
             
             vertexCount = 0;
+        }
+        
+        public void finish() {
+            finishPrimitive();
+            if (output instanceof ClippingVertexConsumer next) {
+                next.finish();
+            }
         }
         
         private void clip() {

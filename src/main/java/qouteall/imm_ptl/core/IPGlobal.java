@@ -113,8 +113,6 @@ public class IPGlobal {
     
     public static boolean alwaysOverrideTerrainSetup = false;
     
-    public static boolean viewBobbingReduce = true;
-    
     public static boolean enableClientPerformanceAdjustment = true;
     public static boolean enableServerPerformanceAdjustment = true;
     

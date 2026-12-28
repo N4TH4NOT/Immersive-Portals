@@ -1,8 +1,15 @@
 package qouteall.imm_ptl.core.render;
 
+import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
+import java.util.ArrayList;
+import qouteall.imm_ptl.core.ScaleUtils;
+import qouteall.imm_ptl.core.collision.CollisionHelper;
+import org.joml.Vector4fc;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -22,10 +29,7 @@ import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.McHelper;
-import qouteall.imm_ptl.core.collision.PortalCollisionEntry;
-import qouteall.imm_ptl.core.collision.PortalCollisionHandler;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
-import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.ducks.IEEntityRenderState;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
@@ -37,52 +41,106 @@ import qouteall.q_misc_util.Helper;
 import qouteall.q_misc_util.my_util.Plane;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.WeakHashMap;
 
 @Environment(EnvType.CLIENT)
 public class CrossPortalEntityRenderer {
     private static final Minecraft client = Minecraft.getInstance();
     
-    //there is no weak hash set
-    private static final WeakHashMap<Entity, Object> collidedEntities = new WeakHashMap<>();
+    /**
+     * The model of an entity can be larger than its bounding box, such as the swinging arms.
+     */
+    private static final double MODEL_MARGIN = 1.0;
     
     /**
-     * @param clipping             The part of the entity on the negative side of the plane will not be rendered.
+     * The portals that a part of the model may go through. Updated in every tick.
+     * It's a superset. See {@link #getCrossingPortals}
+     */
+    private static final WeakHashMap<Entity, List<Portal>> nearbyPortals = new WeakHashMap<>();
+    
+    /**
+     * The entity that's being extracted will be rendered on the other side of this portal.
+     */
+    private static @Nullable Portal extractingProjectionOf;
+    
+    /**
+     * @param clippings            The parts of the entity on the negative side of any plane will not be rendered.
      * @param transformingPortal   The portal that transforms the entity to its other side.
      *                             Null if the entity is rendered in its original place.
      */
     public record CrossingInfo(
-        @Nullable Plane clipping,
+        List<Plane> clippings,
         @Nullable Portal transformingPortal
     ) {}
     
     public static void init() {
-        IPGlobal.POST_CLIENT_TICK_EVENT.register(CrossPortalEntityRenderer::onClientTick);
-        
         IPCGlobal.CLIENT_CLEANUP_EVENT.register(CrossPortalEntityRenderer::cleanUp);
         
         ClientWorldLoader.CLIENT_DIMENSION_DYNAMIC_REMOVE_EVENT.register(dim -> cleanUp());
     }
     
-    private static void cleanUp() {
-        collidedEntities.clear();
+    public static void cleanUp() {
+        nearbyPortals.clear();
     }
     
-    private static void onClientTick() {
-        collidedEntities.entrySet().removeIf(entry -> {
-            Entity entity = entry.getKey();
-            return entity.isRemoved() || !((IEEntity) entity).ip_isCollidingWithPortal();
-        });
+    /**
+     * It's normally done in every tick. Do it immediately after teleporting.
+     */
+    public static void updateNearbyPortals(Entity entity) {
+        nearbyPortals.remove(entity);
+        AABB box = getModelBox(CollisionHelper.getStretchedBoundingBox(entity), entity);
+        McHelper.foreachEntitiesByBox(
+            Portal.class, entity.level(), box, IPGlobal.maxNormalPortalRadius,
+            Portal::isTeleportable, portal -> addNearbyPortal(entity, portal)
+        );
+        for (Portal portal : GlobalPortalStorage.getGlobalPortals(entity.level())) {
+            if (box.intersects(portal.getBoundingBox())) {
+                addNearbyPortal(entity, portal);
+            }
+        }
     }
     
-    public static void onEntityTickClient(Entity entity) {
-        if (entity instanceof Portal) {
-            return;
+    public static AABB getModelBox(AABB boundingBox, Entity entity) {
+        return boundingBox.inflate(MODEL_MARGIN * Math.max(1, ScaleUtils.getScale(entity)));
+    }
+    
+    public static void addNearbyPortal(Entity entity, Portal portal) {
+        List<Portal> portals = nearbyPortals.computeIfAbsent(entity, e -> new ArrayList<>());
+        if (!portals.contains(portal)) {
+            portals.add(portal);
+        }
+    }
+    
+    /**
+     * @return the portals that split the entity in the current frame.
+     * The part that is behind the portal is rendered on its other side.
+     */
+    private static List<Portal> getCrossingPortals(Entity entity) {
+        List<Portal> portals = nearbyPortals.get(entity);
+        if (portals == null) {
+            return List.of();
         }
         
-        if (((IEEntity) entity).ip_isCollidingWithPortal()) {
-            collidedEntities.put(entity, null);
-        }
+        Vec3 eyePos = entity.getEyePosition(RenderStates.getPartialTick());
+        Vec3 lastTickEyePos = entity.getEyePosition(0);
+        AABB box = getRenderedBoundingBox(entity);
+        
+        return portals.stream().filter(portal -> {
+            if (portal.isRemoved() || portal.level() != entity.level()) {
+                return false;
+            }
+            // The movement of other entities is displayed later than their teleportation or earlier than it.
+            // While the entity goes behind the portal, it's displayed on the other side.
+            return CollisionHelper.mayEntityCollideWithPortal(entity, portal, eyePos, box) ||
+                CollisionHelper.mayEntityCollideWithPortal(entity, portal, lastTickEyePos, box);
+        }).toList();
+    }
+    
+    private static AABB getRenderedBoundingBox(Entity entity) {
+        return entity.getBoundingBox().move(
+            entity.getPosition(RenderStates.getPartialTick()).subtract(entity.position())
+        );
     }
     
     private static boolean isCrossPortalRenderingEnabled() {
@@ -99,21 +157,14 @@ public class CrossPortalEntityRenderer {
         if (!isCrossPortalRenderingEnabled()) {
             return;
         }
-        if (!collidedEntities.containsKey(entity)) {
-            return;
-        }
         
-        PortalCollisionHandler collisionHandler = ((IEEntity) entity).ip_getPortalCollisionHandler();
+        List<Plane> clippings = getCrossingPortals(entity).stream()
+            .map(portal -> portal.getPortalShape().getOuterClipping(portal.getThisSideState()))
+            .filter(Objects::nonNull)
+            .toList();
         
-        if (collisionHandler != null) {
-            for (PortalCollisionEntry e : collisionHandler.portalCollisions) {
-                Portal collidingPortal = e.portal;
-                
-                Plane outerClipping = collidingPortal.getPortalShape()
-                    .getOuterClipping(collidingPortal.getThisSideState());
-                
-                ((IEEntityRenderState) state).ip_setCrossingInfo(new CrossingInfo(outerClipping, null));
-            }
+        if (!clippings.isEmpty()) {
+            ((IEEntityRenderState) state).ip_setCrossingInfo(new CrossingInfo(clippings, null));
         }
     }
     
@@ -126,18 +177,13 @@ public class CrossPortalEntityRenderer {
         
         ResourceKey<Level> clientDim = client.level.dimension();
         
-        for (Entity entity : collidedEntities.keySet()) {
-            PortalCollisionHandler collisionHandler = ((IEEntity) entity).ip_getPortalCollisionHandler();
-            
-            if (collisionHandler != null) {
-                for (PortalCollisionEntry e : collisionHandler.portalCollisions) {
-                    Portal collidingPortal = e.portal;
-                    if (!(collidingPortal instanceof Mirror)) {
-                        ResourceKey<Level> projectionDimension = collidingPortal.getDestDim();
-                        if (clientDim == projectionDimension) {
-                            extractProjectedEntity(entity, collidingPortal, output);
-                        }
-                    }
+        for (Entity entity : List.copyOf(nearbyPortals.keySet())) {
+            if (entity.isRemoved()) {
+                continue;
+            }
+            for (Portal portal : getCrossingPortals(entity)) {
+                if (!(portal instanceof Mirror) && clientDim == portal.getDestDim()) {
+                    extractProjectedEntity(entity, portal, output);
                 }
             }
         }
@@ -196,8 +242,9 @@ public class CrossPortalEntityRenderer {
         if (PortalRendering.isRendering()) {
             Portal renderingPortal = PortalRendering.getRenderingPortal();
             
-            Vec3 transformedEntityPos = newEyePos.subtract(McHelper.getEyeOffset(entity));
-            AABB transformedBoundingBox = McHelper.getBoundingBoxWithMovedPosition(entity, transformedEntityPos);
+            AABB transformedBoundingBox = Helper.transformBox(
+                getModelBox(getRenderedBoundingBox(entity), entity), transformingPortal::transformPoint
+            );
             
             boolean intersects = PortalManipulation.isOtherSideBoxInside(transformedBoundingBox, renderingPortal);
             
@@ -235,30 +282,66 @@ public class CrossPortalEntityRenderer {
         }
         
         EntityRenderDispatcher entityRenderDispatcher = client.getEntityRenderDispatcher();
-        EntityRenderState state = entityRenderDispatcher.extractEntity(entity, RenderStates.getPartialTick());
+        EntityRenderState state;
+        extractingProjectionOf = transformingPortal;
+        try {
+            state = entityRenderDispatcher.extractEntity(entity, RenderStates.getPartialTick());
+        }
+        finally {
+            extractingProjectionOf = null;
+        }
         
         Vec3 newEntityInstantPos = transformingPortal.transformPoint(new Vec3(state.x, state.y, state.z));
         state.x = newEntityInstantPos.x;
         state.y = newEntityInstantPos.y;
         state.z = newEntityInstantPos.z;
         
-        if (hasEntityTransformation(transformingPortal)) {
-            // the shape of the shadow depends on the blocks below
-            state.shadowPieces.clear();
+        if (isUpDirectionKept(transformingPortal)) {
+            // the shadow depends on the blocks below
+            extractProjectedShadow(state, (float) transformingPortal.getScaling(), newWorld);
         }
         else {
-            entityRenderDispatcher.extractShadow(state, newWorld);
+            state.shadowPieces.clear();
         }
         
         ((IEEntityRenderState) state).ip_setCrossingInfo(
-            new CrossingInfo(transformingPortal.getInnerClipping(), transformingPortal)
+            new CrossingInfo(
+                transformingPortal.getInnerClipping() == null ?
+                    List.of() : List.of(transformingPortal.getInnerClipping()),
+                transformingPortal
+            )
         );
         
         output.add(state);
     }
     
+    private static void extractProjectedShadow(EntityRenderState state, float scaling, ClientLevel world) {
+        EntityRenderDispatcher entityRenderDispatcher = client.getEntityRenderDispatcher();
+        if (state instanceof LivingEntityRenderState livingState) {
+            float originalScale = livingState.scale;
+            livingState.scale *= scaling;
+            entityRenderDispatcher.extractShadow(state, world);
+            livingState.scale = originalScale;
+        }
+        else {
+            entityRenderDispatcher.extractShadow(state, world);
+        }
+    }
+    
+    private static boolean isUpDirectionKept(Portal portal) {
+        return portal.transformLocalVecNonScale(new Vec3(0, 1, 0)).y > 0.999;
+    }
+    
+    /**
+     * The distance affects the shadow and the name tag.
+     */
+    public static Vec3 getPosForDistanceToCamera(Vec3 entityPos) {
+        return extractingProjectionOf == null ? entityPos : extractingProjectionOf.transformPoint(entityPos);
+    }
+    
     public static void submitEntity(
-        EntityRenderState state, Vec3 cameraPos, PoseStack matrixStack, Runnable submitting
+        EntityRenderState state, Vec3 cameraPos, PoseStack matrixStack,
+        SubmitNodeCollector output, Runnable submitting
     ) {
         CrossingInfo crossingInfo = ((IEEntityRenderState) state).ip_getCrossingInfo();
         
@@ -268,25 +351,36 @@ public class CrossPortalEntityRenderer {
         }
         
         matrixStack.pushPose();
-        if (crossingInfo.transformingPortal() != null) {
-            setupEntityProjectionRenderingTransformation(
-                crossingInfo.transformingPortal(), matrixStack,
-                new Vec3(state.x, state.y, state.z).subtract(cameraPos)
-            );
+        Portal transformingPortal = crossingInfo.transformingPortal();
+        if (transformingPortal != null && hasEntityTransformation(transformingPortal)) {
+            Vec3 anchor = new Vec3(state.x, state.y, state.z).subtract(cameraPos);
+            
+            // the shadow is on the blocks, so it's not transformed
+            if (!state.shadowPieces.isEmpty()) {
+                matrixStack.pushPose();
+                matrixStack.translate(anchor.x, anchor.y, anchor.z);
+                output.submitShadow(matrixStack, state.shadowRadius, List.copyOf(state.shadowPieces));
+                matrixStack.popPose();
+                state.shadowPieces.clear();
+            }
+            
+            setupEntityProjectionRenderingTransformation(transformingPortal, matrixStack, anchor);
         }
         
         FeatureClipping.withClipping(
-            getClipEquation(crossingInfo.clipping(), cameraPos), submitting
+            getClipEquations(crossingInfo.clippings(), cameraPos), submitting
         );
         matrixStack.popPose();
     }
     
-    private static @Nullable Vector4f getClipEquation(@Nullable Plane clipping, Vec3 cameraPos) {
-        if (clipping == null || !IPCGlobal.useFrontClipping || !IPGlobal.enableClippingMechanism) {
-            return null;
+    private static List<Vector4fc> getClipEquations(List<Plane> clippings, Vec3 cameraPos) {
+        if (!IPCGlobal.useFrontClipping || !IPGlobal.enableClippingMechanism) {
+            return List.of();
         }
         
-        return new Vector4f().set(FrontClipping.getClipEquation(clipping, cameraPos, 0));
+        return clippings.stream().<Vector4fc>map(
+            clipping -> new Vector4f().set(FrontClipping.getClipEquation(clipping, cameraPos, 0))
+        ).toList();
     }
     
     private static boolean hasEntityTransformation(Portal portal) {
@@ -296,10 +390,6 @@ public class CrossPortalEntityRenderer {
     private static void setupEntityProjectionRenderingTransformation(
         Portal portal, PoseStack matrixStack, Vec3 anchor
     ) {
-        if (!hasEntityTransformation(portal)) {
-            return;
-        }
-        
         matrixStack.translate(anchor.x, anchor.y, anchor.z);
         
         float scaling = (float) portal.getScaling();
@@ -335,11 +425,21 @@ public class CrossPortalEntityRenderer {
             }
         }
         
-        if (client.level == player.level()) {
-            return true;
+        if (client.level != player.level()) {
+            return false;
         }
         
-        return false;
+        if (client.options.getCameraType().isFirstPerson()) {
+            // The view bobbing can move the camera through a portal before the player.
+            // Then the camera is still in the head.
+            double distance = player.getEyePosition(RenderStates.getPartialTick())
+                .distanceTo(CHelper.getCurrentCameraPos());
+            if (distance < 0.5 * player.getScale()) {
+                return false;
+            }
+        }
+        
+        return true;
     }
     
     public static boolean shouldRenderEntityNow(Entity entity) {
@@ -349,38 +449,29 @@ public class CrossPortalEntityRenderer {
         }
         if (PortalRendering.isRendering()) {
             Portal renderingPortal = PortalRendering.getRenderingPortal();
-            Portal collidingPortal = ((IEEntity) entity).ip_getCollidingPortal();
             
             if (entity instanceof Player && !renderingPortal.getDoRenderPlayer()) {
                 return false;
             }
             
-            // client colliding portal update is not immediate
-            if (collidingPortal != null && !(entity instanceof LocalPlayer)) {
-                if (!Portal.isReversePortal(collidingPortal, renderingPortal)) {
-                    Vec3 cameraPos = client.gameRenderer.mainCamera().position();
-                    
-                    boolean isHidden = cameraPos.subtract(collidingPortal.getOriginPos())
-                        .dot(collidingPortal.getNormal()) < 0;
-                    if (isHidden) {
-                        return false;
-                    }
+            // the part of the entity that has not crossed the portal is still visible
+            List<Portal> crossingPortals = getCrossingPortals(entity);
+            if (crossingPortals.stream().anyMatch(p -> Portal.isReversePortal(p, renderingPortal))) {
+                return true;
+            }
+            
+            if (!crossingPortals.isEmpty() && !(entity instanceof LocalPlayer)) {
+                Vec3 cameraPos = client.gameRenderer.mainCamera().position();
+                Portal crossingPortal = crossingPortals.get(0);
+                boolean isHidden = cameraPos.subtract(crossingPortal.getOriginPos())
+                    .dot(crossingPortal.getNormal()) < 0;
+                if (isHidden) {
+                    return false;
                 }
             }
             
-            return renderingPortal.isOnDestinationSide(
-                getRenderingCameraPos(entity), -0.01
-            );
+            return renderingPortal.isOnDestinationSide(entity.getEyePosition(RenderStates.getPartialTick()), -0.01);
         }
         return true;
-    }
-    
-    public static Vec3 getRenderingCameraPos(Entity entity) {
-        if (entity instanceof LocalPlayer) {
-            return RenderStates.originalPlayerPos.add(
-                McHelper.getEyeOffset(entity)
-            );
-        }
-        return entity.getEyePosition(RenderStates.getPartialTick());
     }
 }

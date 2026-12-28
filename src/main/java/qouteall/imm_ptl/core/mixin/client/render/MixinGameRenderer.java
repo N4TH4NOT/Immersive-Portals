@@ -1,7 +1,10 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.client.renderer.LevelRenderer;
 import qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumInterface;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -231,7 +234,16 @@ public abstract class MixinGameRenderer {
             return f;
         }
         else {
-            return (float) (f * RenderStates.getViewBobbingOffsetMultiplier());
+            // the camera was already moved. see MixinCamera
+            return 0;
         }
+    }
+    
+    @WrapWithCondition(
+        method = "bobView",
+        at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V")
+    )
+    private boolean shouldRotateByViewBobbing(PoseStack instance, Axis axis, float angle) {
+        return portal_isRenderingHand || WorldRenderInfo.isViewBobbingEnabled();
     }
 }
