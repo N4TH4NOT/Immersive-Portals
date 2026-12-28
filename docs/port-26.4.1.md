@@ -17,8 +17,10 @@ This describes the port of Immersive Portals from the upstream 1.21.3 snapshot (
 | Gravity Changer, unofficial port (optional) | 1.5.4-beta.1 |
 | Presence Footsteps (optional) | 1.15.0+26.4 |
 | Sound Physics Remastered (optional) | 1.5.5+26.4.1 |
+| LambDynamicLights (optional) | 4.14.1+26.4 |
+| Footprint Particle (optional) | 0.7.1+26.4 |
 
-Other versions of Sodium and Iris are rejected by the loader, because the compatibility code depends on their internals.
+Other versions of Sodium, Iris and LambDynamicLights are rejected by the loader, because the compatibility code depends on their internals.
 
 ## Vulkan and OpenGL
 
@@ -48,6 +50,10 @@ Upstream interrupts some movements, animations and sounds when something goes th
 - Entities can be attacked and used through several portals.
 - Sounds come from where their source is seen. Playing sounds move with the listener. Presence Footsteps and Sound Physics Remastered use the same positions, and the latter sees the blocks as the player sees them.
 - A portal can be exactly on a wall. It does not flicker, and the wall behind it does not push the player. The portal property `flickersOnBlocks` turns the flickering on.
+- Particles go through portals. The ones that touch a portal are drawn on both sides, and the blocks behind the portal do not stop them. The code is in `qouteall.imm_ptl.core.render.particle`.
+- Light shines through portals, and the blocks next to a portal are shaded like the ones that are seen there. The code is in `qouteall.imm_ptl.core.render.lighting`. The option `enableLightThroughPortals` turns it off.
+- LambDynamicLights has separate light sources for every dimension, and they shine through up to 2 portals.
+- The blocks directly behind the destination of a portal are ignored when a player points through it.
 - Portals that are saved in structures follow the structure. See [structures with impossible geometry](non-euclidean-structures.md).
 
 ## Known limitations
@@ -61,6 +67,9 @@ Upstream interrupts some movements, animations and sounds when something goes th
 - The experimental Iris portal renderer of upstream is not ported, because it needs the stencil buffer.
 - The glowing outline of entities is not rendered inside portals (same as upstream).
 - When a player is close to a portal and looks along it, a part of the outline of the targeted block behind the portal can be missing.
+- Light through portals is only displayed. The game rules, such as the spawning of monsters, use the real light level.
+- Light and particles do not go through mirrors and global portals. Light needs a portal that works in both directions.
+- The light sources that other mods define with the API of LambDynamicLights do not shine through portals. Its option for rebuilding only the visible chunks has no effect, because the chunks behind portals would be missing.
 - Sounds go through up to 3 portals, and only through portals that are up to 64 blocks away.
 - A chunk section that comes into a view for the first time can be missing for a moment, until it is compiled. The game does the same without portals.
 
@@ -83,9 +92,9 @@ Options of `runClientGameTest`:
 - `-PtestScenes=<regex>` selects scenes of these classes, for example `mirror`.
 - `-PgraphicsBackend=vulkan` or `-PgraphicsBackend=opengl`
 - `-PallowSoftwareVulkan` allows Vulkan drivers that run on the CPU.
-- `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods. `-Penable_sound_mods=true` installs Presence Footsteps and Sound Physics Remastered.
+- `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods. `-Penable_sound_mods=true` installs Presence Footsteps and Sound Physics Remastered. `-Penable_effect_mods=true` installs LambDynamicLights and Footprint Particle.
 
-`SeamlessnessTest` goes through a corridor with and without a portal. It compares every picture, position, animation and sound position. The scenes with a wall right behind the portal only compare the values, because the wall changes the light. `StructureTest` visits houses that were generated with the terrain.
+`SeamlessnessTest` goes through a corridor with and without a portal. It compares every picture, position, animation and sound position. `SmoothnessTest` runs through portals several times and compares four frames per tick with the same run without portal: the player in all views, another player, a thrown item, particles and moving lights. There are solid walls directly behind these portals. `ParticleTest` checks the particles of the game and of other mods. `StructureTest` visits houses that were generated with the terrain.
 
 The title of the window shows the test and the scene.
 
@@ -103,15 +112,17 @@ The tests were run on Linux with an AMD Radeon RX 7900 XTX (Mesa RADV):
 
 | Configuration | Vulkan | OpenGL |
 | --- | --- | --- |
-| Without other mods | all client tests | `PortalRenderingTest`, a part of `SeamlessnessTest` |
-| Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens | `PortalRenderingTest` |
-| Iris without shader pack | `PortalRenderingTest` | not tested |
+| Without other mods | all client tests | `PortalRenderingTest`, `StructureTest`, a part of `SeamlessnessTest` and `SmoothnessTest` |
+| Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens, `SeamlessnessTest`, `ParticleTest`, a part of `SmoothnessTest` | `PortalRenderingTest` |
+| Iris without shader pack | `PortalRenderingTest`, `StructureTest` | not tested |
 | Iris with Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | a part of `PortalRenderingTest` |
 | Presence Footsteps and Sound Physics Remastered | `CrossPortalSoundTest`, a part of `SeamlessnessTest` | not tested |
+| LambDynamicLights, also with Sodium | the scenes of `SmoothnessTest` with moving lights | not tested |
+| Footprint Particle | `ParticleTest` | not tested |
 | Gravity Changer | `GravityChangerTest`, `PortalTeleportationTest` | not tested |
 
 Gravity Changer was also tested alone. It gives the same positions, collisions and camera with and without Immersive Portals, in all 6 directions.
 
 The Vulkan validation layers report no error that comes from the mod. A world from Minecraft 1.21.1 with global portals can be upgraded.
 
-Windows, macOS, NVIDIA and Intel graphics cards, other shader packs and long multiplayer sessions were not tested.
+Windows, macOS, NVIDIA and Intel graphics cards, other shader packs and long multiplayer sessions were not tested. The light, the particles and LambDynamicLights near portals were not tested with shader packs.

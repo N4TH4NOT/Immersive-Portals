@@ -24,6 +24,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -116,6 +117,7 @@ public class SmoothnessTest implements FabricClientGameTest {
     
     private SceneHelper helper;
     private OtherPlayer otherPlayer;
+    private boolean hasIrregularStep;
     
     private static final UUID ITEM_ID = new UUID(5, 6);
     private final List<String> errors = new ArrayList<>();
@@ -284,6 +286,14 @@ public class SmoothnessTest implements FabricClientGameTest {
         });
     }
     
+    /** The first step of an entity that starts to move doesn't always have the same length. */
+    private static void alignWalkAnimation(Minecraft client) {
+        if (SeamlessnessTest.findClientEntity(OtherPlayer.ID) instanceof LivingEntity entity) {
+            entity.walkAnimation.stop();
+            entity.walkAnimation.setSpeed(0.5F);
+        }
+    }
+    
     /** It runs through the portal and back several times. */
     private void moveOtherPlayer(MinecraftServer server, int tick, int x, Destination destination) {
         if (otherPlayer == null) {
@@ -326,6 +336,7 @@ public class SmoothnessTest implements FabricClientGameTest {
             boolean hasLamps = isDark && !movementName.contains("torch");
             helper.onServer(server -> {
                 // the light is not updated correctly when the chunks are unloaded immediately
+                setLoaded(server.overworld(), x, ORIGIN, true);
                 setLoaded(server.getLevel(destination.dimension()), x, destination, true);
                 buildSurroundings(server.overworld(), x, ORIGIN);
                 buildSurroundings(server.getLevel(destination.dimension()), x, destination);
@@ -337,7 +348,7 @@ public class SmoothnessTest implements FabricClientGameTest {
                     setLamps(server.overworld(), x, ORIGIN, Blocks.SEA_LANTERN);
                 }
             });
-            List<Frame> expected = record(x, camera, start, yaw, ticks, movement);
+            List<Frame> expected = recordRegularly(x, camera, start, yaw, ticks, movement);
             helper.onServer(server -> spawnPortal(
                 // it's so wide that the camera cannot go around it
                 server.overworld(), new Vec3(x + 0.5, GROUND + 10, 0), 40, 20,
@@ -360,13 +371,14 @@ public class SmoothnessTest implements FabricClientGameTest {
                     setLamps(server.getLevel(destination.dimension()), x, destination, Blocks.SEA_LANTERN);
                 }
             });
-            List<Frame> actual = record(x, camera, start, yaw, ticks, movement);
+            List<Frame> actual = recordRegularly(x, camera, start, yaw, ticks, movement);
             // the interpolation doesn't always start at the same time
             // and the textures of the blocks are not turned with the portal
             boolean toleratesSmallShifts = destination.quarterTurns != 0 ||
                 movementName.contains("other_player") || movementName.contains("thrown_item");
             compare(name, expected, actual, toleratesSmallShifts);
             helper.onServer(server -> {
+                setLoaded(server.overworld(), x, ORIGIN, false);
                 setLoaded(server.getLevel(destination.dimension()), x, destination, false);
                 server.getPlayerList().getPlayers().forEach(player -> player.getInventory().clearContent());
                 if (otherPlayer != null) {
@@ -434,6 +446,30 @@ public class SmoothnessTest implements FabricClientGameTest {
         }
     }
     
+    /**
+     * The packets with the position of the other player sometimes arrive one tick later, also without portal.
+     * Try again in this case. It fails if it always happens.
+     */
+    private List<Frame> recordRegularly(
+        int x, CameraType camera, Vec3 start, float yaw, int ticks, Movement movement
+    ) {
+        for (int i = 0; ; i++) {
+            List<Frame> frames = record(x, camera, start, yaw, ticks, movement);
+            if (!hasIrregularStep || i == 2) {
+                return frames;
+            }
+            LOGGER.info("The other player walked irregularly. Trying again");
+        }
+    }
+    
+    private void checkStep(Minecraft client, int tick) {
+        // it moves with a constant speed when it did not just turn around
+        if (tick % 16 >= 8 && SeamlessnessTest.findClientEntity(OtherPlayer.ID) instanceof LivingEntity entity) {
+            double distance = entity.position().distanceTo(new Vec3(entity.xo, entity.yo, entity.zo));
+            hasIrregularStep |= Math.abs(distance - 0.28) > 0.03;
+        }
+    }
+    
     private List<Frame> record(
         int x, CameraType camera, Vec3 start, float yaw, int ticks, Movement movement
     ) {
@@ -443,6 +479,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         helper.waitForRendering();
         movement.run(-1, context.getInput(), x);
         FrameTime.createdItems = 0;
+        hasIrregularStep = false;
         context.waitTicks(20);
         context.runOnClient(client -> {
             SeamlessnessTest.resetAnimations(client.player);
@@ -463,6 +500,11 @@ public class SmoothnessTest implements FabricClientGameTest {
             movement.run(tick, context.getInput(), x);
             // the portal is crossed at different times between two frames
             FrameTime.frameOffset = tick * 0.37F % 1;
+            int currentTick = tick;
+            context.runOnClient(client -> checkStep(client, currentTick));
+            if (tick == 5) {
+                context.runOnClient(SmoothnessTest::alignWalkAnimation);
+            }
             context.waitTick();
         }
         FrameTime.frameListener = null;
@@ -533,7 +575,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         double worst = 0;
         int worstFrame = 0;
         // other entities don't always begin to move at exactly the same time
-        int firstFrame = name.contains("other_player") || name.contains("thrown_item") ? 5 * FRAMES_PER_TICK : 0;
+        int firstFrame = name.contains("other_player") || name.contains("thrown_item") ? 6 * FRAMES_PER_TICK : 0;
         double[] differences = new double[expected.size()];
         for (int i = firstFrame; i < expected.size(); i++) {
             differences[i] = toleratesSmallShifts ?

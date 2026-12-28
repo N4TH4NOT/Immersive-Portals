@@ -28,8 +28,8 @@ Si la destination est dans la boîte enregistrée et dans la même dimension, el
 ## Rendre les portails indiscernables
 
 - **Ne faites pas pivoter la vue.** Préférez les portails qui ne font que déplacer. Le jeu ombre différemment les faces nord, est, supérieure, etc. des blocs : la luminosité d'un mur change donc dans un portail pivoté. Construisez la partie cachée dans le sens où elle est vue.
-- **Utilisez le même éclairage des deux côtés.** La lumière ne traverse pas les portails. Près du portail, le niveau de lumière doit être identique des deux côtés.
-- **Laissez un bloc d'air derrière le portail**, des deux côtés. Un portail peut être exactement sur un mur, mais un bloc plein juste derrière assombrit un peu les blocs voisins.
+- **Faites fonctionner le portail dans les deux sens.** La lumière et les particules traversent un tel portail : les deux côtés peuvent donc être éclairés différemment. Un portail peut aussi être exactement sur un mur.
+- **Utilisez des dimensions au même type d'éclairage.** Le Nether et l'End affichent un même niveau de lumière avec d'autres couleurs.
 - **Utilisez le même sol des deux côtés**, car le son des pas en dépend.
 - **Ne changez pas l'échelle.** La taille de la personne qui traverse changerait.
 
@@ -40,7 +40,8 @@ Un portail posé exactement sur la surface d'un bloc s'affiche sans scintillemen
 ## Ce qui trahit encore un portail
 
 - Les coordonnées de l'écran F3, les cartes, les boussoles et la barre de localisation.
-- L'ombrage dans les portails pivotés et la lumière près des portails, comme décrit ci-dessus.
+- L'ombrage dans les portails pivotés et les couleurs de la lumière dans d'autres dimensions, comme décrit ci-dessus.
+- La lumière qui traverse un portail est seulement affichée. Les monstres et les plantes utilisent toujours le vrai niveau de lumière de leur côté.
 - Le contour lumineux des entités n'est pas visible à travers un portail.
 - Les mods de discussion vocale utilisent les positions réelles.
 - Les positions de départ et d'arrivée d'un portail animé suivent une structure pivotée, mais les autres réglages d'animation ne sont pas modifiés.

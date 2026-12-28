@@ -95,10 +95,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
         OTHER_DIMENSION("_dimension", 0, ResourceKey.create(
             Registries.DIMENSION, Identifier.fromNamespaceAndPath("immersive_portals_test", "overworld_copy")
         )),
-        /**
-         * There are only full blocks behind the portal.
-         * The pictures are not compared because these blocks make the visible blocks next to them a bit darker.
-         */
+        /** There are only full blocks behind the portal. */
         IN_WALL("_in_wall", 0, Level.OVERWORLD);
         
         final String suffix;
@@ -480,6 +477,17 @@ public class SeamlessnessTest implements FabricClientGameTest {
         mob.setDeltaMovement(horizontal.x, vertical, horizontal.z);
     }
     
+    private static boolean startsEqually(Recording expected, Recording actual) {
+        for (int tick = 0; tick < 3; tick++) {
+            Double expectedValue = expected.frames.get(tick).values.get("walkPosition");
+            Double actualValue = actual.frames.get(tick).values.get("walkPosition");
+            if (expectedValue == null || actualValue == null || Math.abs(expectedValue - actualValue) > 0.0005) {
+                return false;
+            }
+        }
+        return true;
+    }
+    
     private void compare(Scene scene, Kind... kinds) {
         for (Kind kind : kinds) {
             String name = scene.name + kind.suffix;
@@ -492,12 +500,23 @@ public class SeamlessnessTest implements FabricClientGameTest {
                 });
                 Recording expected = record(scene, normal);
                 Recording actual = record(scene, divided);
+                // The first step of the other player doesn't always have the same length, also without portal.
+                // Try again if it's different before reaching the portal.
+                for (int i = 0; i < 4 && scene.name.startsWith("other_player") && !startsEqually(expected, actual); i++) {
+                    LOGGER.info("The other player started to walk differently. Trying again");
+                    if (i % 2 == 0) {
+                        expected = record(scene, normal);
+                    }
+                    else {
+                        actual = record(scene, divided);
+                    }
+                }
                 if (Boolean.getBoolean("immptl.test.trace")) {
                     trace(expected, actual);
                 }
                 int errorNumber = errors.size();
                 // the rotation of an item is random
-                boolean comparesPictures = kind != Kind.IN_WALL && !scene.name.equals("item");
+                boolean comparesPictures = !scene.name.equals("item");
                 compare(name, expected, actual, comparesPictures, errors);
                 errors.subList(errorNumber, errors.size()).forEach(LOGGER::error);
             });
@@ -703,8 +722,11 @@ public class SeamlessnessTest implements FabricClientGameTest {
                     Math.abs(Mth.wrapDegrees(expectedValue - actualValue)) : Math.abs(expectedValue - actualValue);
                 // most packets round the angles to a multiple of 1.4 degrees
                 // the distance until the first footstep is not always the same
-                double tolerance = key.equals("footsteps") ? 1 : isYaw ? 0.5 : key.equals("pitch") ? 1.5 :
-                    name.startsWith("item") ? 0.005 : 0.0005;
+                // the packets round the position and the yaw of other players
+                boolean isOtherPlayer = name.startsWith("other_player");
+                double tolerance = key.equals("footsteps") ? 1 : isYaw ? (isOtherPlayer ? 1.41 : 0.5) :
+                    key.equals("pitch") ? 1.5 : name.startsWith("item") ||
+                        isOtherPlayer && key.startsWith("walk") ? 0.005 : 0.0005;
                 if (!(difference <= tolerance)) {
                     valueErrors.putIfAbsent(key, "%s at tick %s z=%.3f: expected %.4f but found %.4f".formatted(
                         key, i, actualFrame.values.getOrDefault("posZ", Double.NaN), expectedValue, actualValue

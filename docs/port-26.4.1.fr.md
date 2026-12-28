@@ -17,8 +17,10 @@ Ce document décrit le portage d'Immersive Portals depuis l'instantané amont 1.
 | Gravity Changer, portage non officiel (facultatif) | 1.5.4-beta.1 |
 | Presence Footsteps (facultatif) | 1.15.0+26.4 |
 | Sound Physics Remastered (facultatif) | 1.5.5+26.4.1 |
+| LambDynamicLights (facultatif) | 4.14.1+26.4 |
+| Footprint Particle (facultatif) | 0.7.1+26.4 |
 
-Le chargeur refuse les autres versions de Sodium et d'Iris, car le code de compatibilité dépend de leur fonctionnement interne.
+Le chargeur refuse les autres versions de Sodium, d'Iris et de LambDynamicLights, car le code de compatibilité dépend de leur fonctionnement interne.
 
 ## Vulkan et OpenGL
 
@@ -48,6 +50,10 @@ La version amont interrompt certains mouvements, animations et sons lors du pass
 - On peut attaquer et utiliser les entités à travers plusieurs portails.
 - Les sons viennent de l'endroit où l'on voit leur source. Les sons en cours suivent la personne qui écoute. Presence Footsteps et Sound Physics Remastered utilisent les mêmes positions, et ce dernier perçoit les blocs tels qu'on les voit.
 - Un portail peut être posé exactement sur un mur. Il ne scintille pas, et le mur derrière lui ne repousse personne. La propriété `flickersOnBlocks` du portail active le scintillement.
+- Les particules traversent les portails. Celles qui touchent un portail sont affichées des deux côtés, et les blocs situés derrière le portail ne les arrêtent pas. Le code se trouve dans `qouteall.imm_ptl.core.render.particle`.
+- La lumière traverse les portails, et les blocs voisins d'un portail sont ombrés comme ceux que l'on y voit. Le code se trouve dans `qouteall.imm_ptl.core.render.lighting`. L'option `enableLightThroughPortals` la désactive.
+- LambDynamicLights a des sources de lumière séparées pour chaque dimension, et elles éclairent à travers 2 portails au plus.
+- Les blocs situés juste derrière la destination d'un portail sont ignorés quand on vise à travers lui.
 - Les portails enregistrés dans des structures suivent la structure. Voir [les structures à géométrie impossible](non-euclidean-structures.fr.md).
 
 ## Limitations connues
@@ -61,6 +67,9 @@ La version amont interrompt certains mouvements, animations et sons lors du pass
 - Le moteur de rendu expérimental des portails pour Iris n'est pas porté, car il a besoin du tampon de stencil.
 - Le contour lumineux des entités n'est pas rendu à l'intérieur des portails (comme dans la version amont).
 - Tout près d'un portail, en regardant le long de celui-ci, une partie du contour du bloc visé derrière le portail peut manquer.
+- La lumière qui traverse un portail est seulement affichée. Les règles du jeu, comme l'apparition des monstres, utilisent le vrai niveau de lumière.
+- La lumière et les particules ne traversent ni les miroirs ni les portails globaux. La lumière a besoin d'un portail qui fonctionne dans les deux sens.
+- Les sources de lumière que d'autres mods définissent avec l'API de LambDynamicLights n'éclairent pas à travers les portails. L'option de ce mod qui ne reconstruit que les tronçons visibles n'a aucun effet, car les tronçons situés derrière les portails manqueraient.
 - Les sons traversent au plus 3 portails, situés à 64 blocs au maximum.
 - Une section de tronçon qui entre pour la première fois dans une vue peut manquer un court instant, le temps d'être compilée. Le jeu fait de même sans portail.
 
@@ -83,9 +92,9 @@ Options de `runClientGameTest` :
 - `-PtestScenes=<regex>` sélectionne des scènes de ces classes, par exemple `mirror`.
 - `-PgraphicsBackend=vulkan` ou `-PgraphicsBackend=opengl`
 - `-PallowSoftwareVulkan` autorise les pilotes Vulkan qui s'exécutent sur le processeur.
-- `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods. `-Penable_sound_mods=true` installe Presence Footsteps et Sound Physics Remastered.
+- `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods. `-Penable_sound_mods=true` installe Presence Footsteps et Sound Physics Remastered. `-Penable_effect_mods=true` installe LambDynamicLights et Footprint Particle.
 
-`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. Les scènes avec un mur juste derrière le portail ne comparent que les valeurs, car le mur modifie la lumière. `StructureTest` visite des maisons générées avec le terrain.
+`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. `SmoothnessTest` traverse plusieurs fois des portails en courant et compare quatre images par tick avec le même parcours sans portail : la personne qui joue dans toutes les vues, un autre joueur, un objet jeté, des particules et des lumières mobiles. Des murs pleins se trouvent juste derrière ces portails. `ParticleTest` contrôle les particules du jeu et d'autres mods. `StructureTest` visite des maisons générées avec le terrain.
 
 Le titre de la fenêtre indique le test et la scène.
 
@@ -103,15 +112,17 @@ Les tests ont été lancés sous Linux avec une AMD Radeon RX 7900 XTX (Mesa RAD
 
 | Configuration | Vulkan | OpenGL |
 | --- | --- | --- |
-| Sans autre mod | tous les tests client | `PortalRenderingTest`, une partie de `SeamlessnessTest` |
-| Sodium | rendu, téléportation, interaction, portails globaux, empilement de dimensions, baguette, écrans | `PortalRenderingTest` |
-| Iris sans pack de shaders | `PortalRenderingTest` | non testé |
+| Sans autre mod | tous les tests client | `PortalRenderingTest`, `StructureTest`, une partie de `SeamlessnessTest` et de `SmoothnessTest` |
+| Sodium | rendu, téléportation, interaction, portails globaux, empilement de dimensions, baguette, écrans, `SeamlessnessTest`, `ParticleTest`, une partie de `SmoothnessTest` | `PortalRenderingTest` |
+| Iris sans pack de shaders | `PortalRenderingTest`, `StructureTest` | non testé |
 | Iris avec Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | une partie de `PortalRenderingTest` |
 | Presence Footsteps et Sound Physics Remastered | `CrossPortalSoundTest`, une partie de `SeamlessnessTest` | non testé |
+| LambDynamicLights, y compris avec Sodium | les scènes de `SmoothnessTest` avec des lumières mobiles | non testé |
+| Footprint Particle | `ParticleTest` | non testé |
 | Gravity Changer | `GravityChangerTest`, `PortalTeleportationTest` | non testé |
 
 Gravity Changer a aussi été testé seul. Les positions, les collisions et la caméra sont identiques avec et sans Immersive Portals, dans les 6 directions.
 
 Les couches de validation Vulkan ne signalent aucune erreur venant du mod. Un monde de Minecraft 1.21.1 avec des portails globaux peut être mis à niveau.
 
-Windows, macOS, les cartes graphiques NVIDIA et Intel, les autres packs de shaders et les longues sessions multijoueur n'ont pas été testés.
+Windows, macOS, les cartes graphiques NVIDIA et Intel, les autres packs de shaders et les longues sessions multijoueur n'ont pas été testés. La lumière, les particules et LambDynamicLights près des portails n'ont pas été testés avec des packs de shaders.

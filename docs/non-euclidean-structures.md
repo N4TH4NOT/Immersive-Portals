@@ -28,8 +28,8 @@ If the destination is inside the saved box and in the same dimension, it moves w
 ## Make the portals unnoticeable
 
 - **Do not rotate the view.** Prefer portals that only move the player. The game shades the sides of blocks differently for north, east, up and so on, so the brightness of a wall changes in a rotated portal. Build the hidden part in the direction in which it is seen.
-- **Use the same light on both sides.** Light does not go through portals. Close to the portal, the light level should be the same on both sides.
-- **Leave one block of air behind the portal**, on both sides. A portal can be exactly on a wall, but a full block right behind it makes the blocks next to it a bit darker.
+- **Let the portal work in both directions.** Light and particles go through such a portal, so both sides may be lit differently. A portal can also be exactly on a wall.
+- **Use dimensions with the same kind of light.** The Nether and the End display the same light level with other colors.
 - **Use the same floor on both sides**, because the sound of footsteps depends on it.
 - **Do not scale.** The size of the player would change.
 
@@ -40,7 +40,8 @@ A portal that is exactly on the surface of a block is displayed without flickeri
 ## What still reveals a portal
 
 - The coordinates on the F3 screen, maps, compasses and the locator bar.
-- Shading in rotated portals and the light close to portals, as described above.
+- Shading in rotated portals and the colors of light in other dimensions, as described above.
+- Light through portals is only displayed. Monsters and plants still use the real light level of their side.
 - The glowing outline of entities is not visible through a portal.
 - Voice chat mods use the real positions of the players.
 - The start and end pose of an animated portal follow a rotated structure, but other animation settings are not changed.
