@@ -29,6 +29,7 @@ import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 /**
  * Displays the other players and the entities going through portals without any interruption.
@@ -50,8 +51,46 @@ public class ClientEntityCrossing {
      */
     private static final Map<Integer, CrossingToOtherDimension> crossingToOtherDimension = new HashMap<>();
     
+    private record ExpectedCrossing(Portal portal, int entityAge) {}
+    
+    /**
+     * The client calculates the movement of some entities. Such an entity goes behind the portal
+     * before the server tells that it teleported.
+     */
+    private static final Map<Entity, ExpectedCrossing> expectedCrossings = new WeakHashMap<>();
+    
     public static void init() {
-        IPCGlobal.CLIENT_CLEANUP_EVENT.register(crossingToOtherDimension::clear);
+        IPCGlobal.CLIENT_CLEANUP_EVENT.register(() -> {
+            crossingToOtherDimension.clear();
+            expectedCrossings.clear();
+        });
+    }
+    
+    /** It's called in every tick when the entity is near the portal. */
+    public static void checkMovement(Entity entity, Portal portal) {
+        if (EntityPortalTransformation.isSimulatedByClient(entity) &&
+            portal.canCollideWithEntity(entity) &&
+            portal.isMovedThroughPortal(McHelper.getLastTickEyePos(entity), McHelper.getEyePos(entity))
+        ) {
+            expectedCrossings.put(entity, new ExpectedCrossing(portal, entity.tickCount));
+        }
+    }
+    
+    /** @return the portal that the entity already went into although it did not teleport yet */
+    public static @Nullable Portal getExpectedPortal(Entity entity) {
+        ExpectedCrossing crossing = expectedCrossings.get(entity);
+        if (crossing == null) {
+            return null;
+        }
+        Portal portal = crossing.portal;
+        if (portal.isRemoved() || portal.level() != entity.level() ||
+            entity.tickCount - crossing.entityAge > MAX_WAITING_TICKS ||
+            portal.getThisSideState().transformGlobalToLocal(McHelper.getEyePos(entity)).z() > 0
+        ) {
+            expectedCrossings.remove(entity);
+            return null;
+        }
+        return portal;
     }
     
     /**
@@ -107,6 +146,8 @@ public class ClientEntityCrossing {
     }
     
     private static void transformEntity(Entity entity, Portal portal) {
+        expectedCrossings.remove(entity);
+        
         Vec3 eyePos = McHelper.getEyePos(entity);
         Vec3 lastTickEyePos = McHelper.getLastTickEyePos(entity);
         Vec3 eyeOffset = McHelper.getEyeOffset(entity);

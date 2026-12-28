@@ -19,6 +19,16 @@ public class FrameTime {
     /** Called after rendering each of these frames. */
     public static volatile @Nullable IntConsumer frameListener;
     
+    /**
+     * If it's not negative then the rotation of item entities is not random. It depends on how many were created.
+     * So an item looks different after being replaced by another entity.
+     */
+    public static volatile int createdItems = -1;
+    
+    public static float getItemRotation(float randomValue) {
+        return createdItems < 0 ? randomValue : createdItems++ * 0.3F % 1;
+    }
+    
     private static int frameInTick = 0;
     private static int pendingTicks = 0;
     

@@ -8,7 +8,6 @@ import net.minecraft.client.renderer.feature.FeatureRendererType;
 import net.minecraft.client.renderer.feature.LeashFeatureRenderer;
 import net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer;
 import net.minecraft.client.renderer.feature.ShadowFeatureRenderer;
-import net.minecraft.client.renderer.feature.TextFeatureRenderer;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import org.apache.commons.lang3.Validate;
@@ -34,9 +33,9 @@ import java.util.function.Consumer;
  */
 @Environment(EnvType.CLIENT)
 public class FeatureClipping {
-    // the name tags, the shadows and the leashes are not clipped
+    // the shadows and the leashes are not clipped
     private static final Set<FeatureRendererType<?>> UNAFFECTED_FEATURES = Set.of(
-        TextFeatureRenderer.TYPE, ShadowFeatureRenderer.TYPE, LeashFeatureRenderer.TYPE
+        ShadowFeatureRenderer.TYPE, LeashFeatureRenderer.TYPE
     );
     
     private static List<Vector4fc> planesForSubmitting = List.of();

@@ -3,6 +3,7 @@ package qouteall.imm_ptl.core.render;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.util.LightCoordsUtil;
+import qouteall.imm_ptl.core.teleportation.ClientEntityCrossing;
 import qouteall.imm_ptl.core.teleportation.EntityPortalTransformation;
 import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
 import java.util.ArrayList;
@@ -179,6 +180,7 @@ public class CrossPortalEntityRenderer {
         }
         
         AABB box = getRenderedBoundingBox(entity);
+        Portal expectedPortal = ClientEntityCrossing.getExpectedPortal(entity);
         
         return portals.stream().filter(portal -> {
             if (portal.isRemoved() || portal.level() != entity.level()) {
@@ -186,6 +188,14 @@ public class CrossPortalEntityRenderer {
             }
             if (recentCrossing != null && recentCrossing.isBackFace(portal)) {
                 return false;
+            }
+            if (expectedPortal != null) {
+                if (portal == expectedPortal) {
+                    return true;
+                }
+                if (CollisionHelper.isBackFace(expectedPortal, portal)) {
+                    return false;
+                }
             }
             if (portal == justLeftPortal) {
                 return portal.canCollideWithEntity(entity) &&
@@ -251,10 +261,20 @@ public class CrossPortalEntityRenderer {
             if (isEyeBehind(entity, portal)) {
                 // the head is displayed on the other side
                 state.lightCoords = getLightOnOtherSide(entity, portal, state.lightCoords);
-                state.nameTag = null;
-                state.scoreText = null;
+                if (!isClipped(portal.getPortalShape().getOuterClipping(portal.getThisSideState()))) {
+                    state.nameTag = null;
+                    state.scoreText = null;
+                }
             }
         }
+    }
+    
+    /**
+     * The name tag faces the camera, so a part of it can be on the other side of the portal plane than the head.
+     * It's split like the body, otherwise it's only displayed on the side of the head.
+     */
+    private static boolean isClipped(@Nullable Plane clipping) {
+        return clipping != null && IPCGlobal.useFrontClipping && IPGlobal.enableClippingMechanism;
     }
     
     private static boolean isEyeBehind(Entity entity, Portal portal) {
@@ -405,7 +425,7 @@ public class CrossPortalEntityRenderer {
         if (isEyeBehind(entity, transformingPortal)) {
             state.lightCoords = getLightOnOtherSide(entity, transformingPortal, state.lightCoords);
         }
-        else {
+        else if (!isClipped(transformingPortal.getInnerClipping())) {
             // it's displayed on the original side
             state.nameTag = null;
             state.scoreText = null;

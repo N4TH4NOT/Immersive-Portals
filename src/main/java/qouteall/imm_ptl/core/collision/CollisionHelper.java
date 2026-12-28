@@ -30,6 +30,7 @@ import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
 import qouteall.imm_ptl.core.mixin.common.collision.IEEntity_Collision;
 import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
+import qouteall.imm_ptl.core.teleportation.ClientEntityCrossing;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
 import qouteall.q_misc_util.Helper;
@@ -443,7 +444,19 @@ public class CollisionHelper {
     ) {
         if (CrossPortalEntityRenderer.getModelBox(entityBox, entity).intersects(portalBox)) {
             CrossPortalEntityRenderer.addNearbyPortal(entity, portal);
+            ClientEntityCrossing.checkMovement(entity, portal);
         }
+    }
+    
+    /** {@link ClientEntityCrossing#getExpectedPortal} */
+    public static @Nullable Portal getExpectedPortal(Entity entity) {
+        return entity.level().isClientSide() ? ClientEntityCrossing.getExpectedPortal(entity) : null;
+    }
+    
+    /** @return whether something that went into one portal can't be in front of the other one */
+    public static boolean isBackFace(Portal portal, Portal other) {
+        return portal.getNormal().dot(other.getNormal()) < -0.999 &&
+            Math.abs(portal.getOriginPos().subtract(other.getOriginPos()).dot(portal.getNormal())) < 0.01;
     }
     
     public static void init() {
@@ -503,7 +516,12 @@ public class CollisionHelper {
                 if (!entityBoxStretched.intersects(portalBoundingBox)) {
                     return;
                 }
-                boolean canCollideWithPortal = canCollideWithPortal(entity, portal, partialTick);
+                Portal expectedPortal = getExpectedPortal(entity);
+                if (expectedPortal != null && isBackFace(expectedPortal, portal)) {
+                    return;
+                }
+                boolean canCollideWithPortal = portal == expectedPortal ||
+                    canCollideWithPortal(entity, portal, partialTick);
                 // use partial tick zero to get the colliding portal before this tick
                 if (!canCollideWithPortal) {
                     return;

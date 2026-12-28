@@ -18,6 +18,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -26,6 +29,7 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
+import qouteall.q_misc_util.my_util.DQuaternion;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -34,6 +38,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
@@ -58,15 +63,35 @@ public class SmoothnessTest implements FabricClientGameTest {
         Registries.DIMENSION, Identifier.fromNamespaceAndPath("immersive_portals_test", "overworld_copy")
     );
     
-    /** @param distance how far the destination is in the same dimension, or 0 if it's in the other dimension */
-    private record Destination(String name, int distance) {
+    /**
+     * @param distance     how far the destination is in the same dimension, or 0 if it's in the other dimension
+     * @param quarterTurns how the destination is rotated
+     */
+    private record Destination(String name, int distance, int quarterTurns) {
+        /** @param pos relative to the center of the portal, which is on the ground */
+        Vec3 toWorld(int x, Vec3 pos) {
+            // keep the blocks aligned
+            return quarterTurns == 0 ? pos.add(x + distance + 0.5, GROUND, 0) :
+                SeamlessnessTest.Corridor.turn(pos, quarterTurns).add(x + distance, GROUND, 0.5);
+        }
+        
+        BlockPos toBlock(int x, Vec3 pos) {
+            return BlockPos.containing(toWorld(x, pos));
+        }
+        
         ResourceKey<Level> dimension() {
             return distance == 0 ? OVERWORLD_COPY : Level.OVERWORLD;
         }
     }
     
     private static final List<Destination> DESTINATIONS =
-        List.of(new Destination("dimension", 0), new Destination("near", 100), new Destination("far", 640));
+        List.of(
+            new Destination("dimension", 0, 0), new Destination("near", 100, 0), new Destination("far", 640, 0),
+            new Destination("turning", 100, 1)
+        );
+    
+    /** The place without portal */
+    private static final Destination ORIGIN = new Destination("origin", 0, 0);
     
     private interface Movement {
         /** @param tick -1 when preparing it */
@@ -80,10 +105,13 @@ public class SmoothnessTest implements FabricClientGameTest {
     
     private SceneHelper helper;
     private OtherPlayer otherPlayer;
+    
+    private static final UUID ITEM_ID = new UUID(5, 6);
     private final List<String> errors = new ArrayList<>();
     
     @Override
     public void runTest(ClientGameTestContext context) {
+        FrameTime.isLightingFlat = true;
         try (SceneHelper helper = new SceneHelper(context)) {
             this.helper = helper;
             helper.command("gamerule spawn_mobs false");
@@ -102,6 +130,10 @@ public class SmoothnessTest implements FabricClientGameTest {
                     "other_player", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 5.5), 170, 110,
                     (tick, input, x) -> helper.onServer(server -> moveOtherPlayer(server, tick, x, destination))
                 );
+                compare(
+                    "thrown_item", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 3.5), 165, 45,
+                    (tick, input, x) -> helper.onServer(server -> throwItem(server, tick, x))
+                );
             }
             context.runOnClient(client -> {
                 client.options.cloudStatus().set(CloudStatus.FANCY);
@@ -115,6 +147,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         finally {
             FrameTime.framesPerTick = 0;
             FrameTime.partialTick = null;
+            FrameTime.isLightingFlat = false;
         }
     }
     
@@ -149,6 +182,25 @@ public class SmoothnessTest implements FabricClientGameTest {
         }
     }
     
+    /** Like a player that stands one block in front of the portal and drops it. */
+    private static void throwItem(MinecraftServer server, int tick, int x) {
+        if (tick == -1) {
+            Entity oldItem = SeamlessnessTest.findServerEntity(server, ITEM_ID);
+            if (oldItem != null) {
+                oldItem.discard();
+            }
+        }
+        if (tick == 2) {
+            ItemEntity item = new ItemEntity(
+                server.overworld(), x + 0.5, GROUND + 1.32, 1, new ItemStack(Items.DIAMOND_SWORD)
+            );
+            item.setUUID(ITEM_ID);
+            item.setPickUpDelay(1000);
+            item.setDeltaMovement(0, 0.1, -0.2);
+            server.overworld().addFreshEntity(item);
+        }
+    }
+    
     /** It runs through the portal and back several times. */
     private void moveOtherPlayer(MinecraftServer server, int tick, int x, Destination destination) {
         if (otherPlayer == null) {
@@ -166,11 +218,13 @@ public class SmoothnessTest implements FabricClientGameTest {
         ).isEmpty();
         double z = otherPlayerZ(tick);
         double lastZ = otherPlayerZ(tick - 1);
-        double offset = hasPortal && lastZ < 0 ? destination.distance : 0;
+        Destination place = hasPortal && lastZ < 0 ? destination : ORIGIN;
         boolean isGoingBack = tick % 32 >= 16;
-        otherPlayer.move(new Vec3(x + 0.5 + offset, GROUND, z), isGoingBack ? 0 : 180);
+        otherPlayer.move(place.toWorld(x, new Vec3(0, 0, z)), (isGoingBack ? 0 : 180) + 90 * place.quarterTurns);
         if (hasPortal && lastZ < 0 != z < 0) {
-            otherPlayer.cross(portal -> portal.getNormal().z > 0 == lastZ >= 0);
+            otherPlayer.cross(portal -> portal.getNormal().dot(
+                SeamlessnessTest.Corridor.turn(new Vec3(0, 0, 1), place.quarterTurns)
+            ) > 0 == lastZ >= 0);
         }
     }
     
@@ -186,50 +240,74 @@ public class SmoothnessTest implements FabricClientGameTest {
         String name = movementName + "_" + destination.name;
         helper.scene(name, x -> {
             helper.onServer(server -> {
-                buildSurroundings(server.overworld(), x, destination);
-                buildSurroundings(server.getLevel(destination.dimension()), x + destination.distance, destination);
+                buildSurroundings(server.overworld(), x, ORIGIN);
+                buildSurroundings(server.getLevel(destination.dimension()), x, destination);
             });
             List<Frame> expected = record(x, camera, start, yaw, ticks, movement);
             helper.onServer(server -> spawnPortal(
                 // it's so wide that the camera cannot go around it
                 server.overworld(), new Vec3(x + 0.5, GROUND + 10, 0), 40, 20,
-                destination.dimension(), new Vec3(x + 0.5 + destination.distance, GROUND + 10, 0),
-                portal -> PortalManipulation.completeBiWayBiFacedPortal(
-                    portal, p -> {}, p -> {}, Portal.ENTITY_TYPE
-                )
+                destination.dimension(), destination.toWorld(x, new Vec3(0, 10, 0)),
+                portal -> {
+                    if (destination.quarterTurns != 0) {
+                        portal.setRotation(DQuaternion.rotationByDegrees(
+                            new Vec3(0, 1, 0), -90 * destination.quarterTurns
+                        ));
+                    }
+                    PortalManipulation.completeBiWayBiFacedPortal(portal, p -> {}, p -> {}, Portal.ENTITY_TYPE);
+                }
             ));
+            helper.onServer(server -> {
+                // the places behind the portals, which can't be seen
+                buildWall(server.overworld(), x, ORIGIN, -1);
+                buildWall(server.getLevel(destination.dimension()), x, destination, 0);
+            });
             List<Frame> actual = record(x, camera, start, yaw, ticks, movement);
-            compare(name, expected, actual);
+            // the interpolation doesn't always start at the same time
+            // and the textures of the blocks are not turned with the portal
+            boolean toleratesSmallShifts = destination.quarterTurns != 0 ||
+                movementName.equals("other_player") || movementName.equals("thrown_item");
+            compare(name, expected, actual, toleratesSmallShifts);
+            helper.onServer(server -> {
+                if (otherPlayer != null) {
+                    server.getPlayerList().remove(otherPlayer.player);
+                    otherPlayer = null;
+                }
+            });
         });
     }
     
     /** The pattern makes the parts of the picture different. */
-    private static void buildSurroundings(ServerLevel level, int centerX, Destination destination) {
+    private static void buildSurroundings(ServerLevel level, int centerX, Destination place) {
         Block[] floors = {Blocks.CONCRETE.lime(), Blocks.CONCRETE.white(), Blocks.CONCRETE.blue(), Blocks.CONCRETE.gray()};
         Block[] pillars = {Blocks.CONCRETE.yellow(), Blocks.CONCRETE.cyan(), Blocks.CONCRETE.orange(), Blocks.GLASS};
         for (int x = -20; x <= 20; x++) {
-            for (int z = -20; z <= 20; z++) {
-                level.setBlockAndUpdate(
-                    new BlockPos(centerX + x, GROUND - 1, z),
-                    floors[Math.floorMod(Math.floorDiv(x, 2) * 3 + Math.floorDiv(z, 2), 4)].defaultBlockState()
-                );
-                if (destination.distance == 100 && (Math.abs(x) == 20 || Math.abs(z) == 20)) {
-                    // both sides are in the view distance, they should not be visible from each other
-                    for (int y = 0; y < 12; y++) {
-                        level.setBlockAndUpdate(
-                            new BlockPos(centerX + x, GROUND + y, z), Blocks.CONCRETE.pink().defaultBlockState()
-                        );
-                    }
+            for (int z = -20; z < 20; z++) {
+                BlockPos ground = place.toBlock(centerX, new Vec3(x, 0.5, z + 0.5));
+                Block floor = floors[Math.floorMod(Math.floorDiv(x, 2) * 3 + Math.floorDiv(z, 2), 4)];
+                level.setBlockAndUpdate(ground.below(), floor.defaultBlockState());
+                int height = 0;
+                if (Math.abs(x) == 20 || z == -20 || z == 19) {
+                    // fewer chunks are loaded through portals, so the horizon should not be visible
+                    height = 12;
                 }
                 else if (Math.floorMod(x, 5) == 3 && Math.floorMod(z, 5) == 2) {
-                    int height = 1 + Math.floorMod(x * 7 + z * 3, 5);
-                    for (int y = 0; y < height; y++) {
-                        level.setBlockAndUpdate(
-                            new BlockPos(centerX + x, GROUND + y, z),
-                            pillars[Math.floorMod(x + z + y, 4)].defaultBlockState()
-                        );
-                    }
+                    height = 1 + Math.floorMod(x * 7 + z * 3, 5);
                 }
+                for (int y = 0; y < height; y++) {
+                    Block block = height == 12 ? Blocks.CONCRETE.pink() : pillars[Math.floorMod(x + z + y, 4)];
+                    level.setBlockAndUpdate(ground.above(y), block.defaultBlockState());
+                }
+            }
+        }
+    }
+    
+    private static void buildWall(ServerLevel level, int centerX, Destination place, int z) {
+        for (int x = -19; x <= 19; x++) {
+            for (int y = 0; y < 12; y++) {
+                level.setBlockAndUpdate(
+                    place.toBlock(centerX, new Vec3(x, y + 0.5, z + 0.5)), Blocks.CONCRETE.red().defaultBlockState()
+                );
             }
         }
     }
@@ -242,6 +320,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         context.runOnClient(client -> client.options.setCameraType(camera));
         helper.waitForRendering();
         movement.run(-1, context.getInput(), x);
+        FrameTime.createdItems = 0;
         context.waitTicks(20);
         context.runOnClient(client -> {
             SeamlessnessTest.resetAnimations(client.player);
@@ -263,6 +342,7 @@ public class SmoothnessTest implements FabricClientGameTest {
             context.waitTick();
         }
         FrameTime.frameListener = null;
+        FrameTime.createdItems = -1;
         FrameTime.framesPerTick = 0;
         FrameTime.partialTick = null;
         while (!context.computeOnClient(client -> frames.stream().allMatch(CompletableFuture::isDone))) {
@@ -319,7 +399,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         return pixels;
     }
     
-    private void compare(String name, List<Frame> expected, List<Frame> actual) {
+    private void compare(String name, List<Frame> expected, List<Frame> actual, boolean toleratesSmallShifts) {
         if (expected.size() != actual.size()) {
             errors.add("%s: %s frames instead of %s".formatted(name, actual.size(), expected.size()));
             return;
@@ -329,7 +409,9 @@ public class SmoothnessTest implements FabricClientGameTest {
         double worst = 0;
         int worstFrame = 0;
         for (int i = 0; i < expected.size(); i++) {
-            double difference = SeamlessnessTest.getDifference(getPixels(expected.get(i)), getPixels(actual.get(i)));
+            double difference = toleratesSmallShifts ?
+                getDifferenceWithoutSmallShifts(expected.get(i), actual.get(i)) :
+                SeamlessnessTest.getDifference(getPixels(expected.get(i)), getPixels(actual.get(i)));
             if (difference > 0.0005) {
                 number++;
                 if (number <= 400) {
@@ -355,6 +437,42 @@ public class SmoothnessTest implements FabricClientGameTest {
             save(name + "_expected", expected.get(worstFrame));
             save(name + "_actual", actual.get(worstFrame));
         }
+    }
+    
+    /** The ratio of the pixels that look different from all pixels near them. */
+    private static double getDifferenceWithoutSmallShifts(Frame expectedFrame, Frame actualFrame) {
+        int radius = 7;
+        int width = expectedFrame.width;
+        int height = expectedFrame.height;
+        int[] expected = getPixels(expectedFrame);
+        int[] actual = getPixels(actualFrame);
+        int number = 0;
+        for (int i = 0; i < actual.length; i++) {
+            if (actual[i] != expected[i] && !(
+                hasSimilarPixel(expected, i, actual[i], radius, width, height) &&
+                    hasSimilarPixel(actual, i, expected[i], radius, width, height)
+            )) {
+                number++;
+            }
+        }
+        return (double) number / actual.length;
+    }
+    
+    private static boolean hasSimilarPixel(int[] pixels, int index, int color, int radius, int width, int height) {
+        int centerX = index % width;
+        int centerY = index / width;
+        for (int y = Math.max(0, centerY - radius); y <= Math.min(height - 1, centerY + radius); y++) {
+            for (int x = Math.max(0, centerX - radius); x <= Math.min(width - 1, centerX + radius); x++) {
+                int other = pixels[y * width + x];
+                if (Math.abs((color >> 16 & 255) - (other >> 16 & 255)) <= 24 &&
+                    Math.abs((color >> 8 & 255) - (other >> 8 & 255)) <= 24 &&
+                    Math.abs((color & 255) - (other & 255)) <= 24
+                ) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     
     private static void save(String name, Frame frame) {

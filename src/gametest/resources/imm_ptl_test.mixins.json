@@ -11,6 +11,7 @@
     "ClientAvatarStateAccessor",
     "MixinCardinalLighting",
     "MixinDeltaTrackerTimer",
+    "MixinItemEntity",
     "MixinLighting",
     "MixinMinecraft",
     "SoundEngineAccessor"

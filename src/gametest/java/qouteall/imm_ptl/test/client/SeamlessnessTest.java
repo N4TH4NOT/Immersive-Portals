@@ -88,7 +88,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
     }
     
     /** How the part of the corridor behind the portal is placed. */
-    private enum Kind {
+    enum Kind {
         STRAIGHT("", 0, Level.OVERWORLD),
         TURNING_RIGHT("_turning", 1, Level.OVERWORLD),
         TURNING_LEFT("_turning", -1, Level.OVERWORLD),
@@ -118,7 +118,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
      *
      * @param kind null if there is no portal
      */
-    private record Corridor(int x, @Nullable Kind kind) {
+    record Corridor(int x, @Nullable Kind kind) {
         int quarterTurns() {
             return kind == null ? 0 : kind.quarterTurns;
         }
@@ -407,7 +407,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
         return null;
     }
     
-    private static @Nullable Entity findServerEntity(MinecraftServer server, UUID id) {
+    static @Nullable Entity findServerEntity(MinecraftServer server, UUID id) {
         for (ServerLevel level : server.getAllLevels()) {
             Entity entity = level.getEntity(id);
             if (entity != null) {

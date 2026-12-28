@@ -11,6 +11,7 @@ import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.ShulkerBullet;
 import net.minecraft.world.entity.projectile.hurtingprojectile.AbstractHurtingProjectile;
 import net.minecraft.world.phys.Vec3;
+import qouteall.imm_ptl.core.ducks.IERotatedItem;
 import qouteall.imm_ptl.core.ducks.IETransformableInterpolation;
 import qouteall.imm_ptl.core.mixin.common.teleportation.IELivingEntity_Accessor;
 import qouteall.imm_ptl.core.mixin.common.teleportation.IEMoveControl;
@@ -86,6 +87,10 @@ public class EntityPortalTransformation {
         entity.setYRot(entity.getYRot() + change);
         entity.yRotO += change;
         rotateBody(entity, change);
+        if (entity instanceof IERotatedItem item) {
+            // the yaw increases clockwise
+            item.ip_setAdditionalSpin(item.ip_getAdditionalSpin() - (float) Math.toRadians(change));
+        }
     }
     
     /** It does not change the direction that a player looks to. */

@@ -52,6 +52,17 @@ public class PortalCollisionHandler {
                 return true;
             }
             
+            Portal expectedPortal = CollisionHelper.getExpectedPortal(entity);
+            if (expectedPortal != null) {
+                // don't collide with the blocks behind the portal
+                if (p.portal == expectedPortal) {
+                    return false;
+                }
+                if (CollisionHelper.isBackFace(expectedPortal, p.portal)) {
+                    return true;
+                }
+            }
+            
             // because that teleportation is based on rendering camera pos,
             // the camera pos is behind this tick pos,
             // this tick pos may go behind the portal before teleportation.
