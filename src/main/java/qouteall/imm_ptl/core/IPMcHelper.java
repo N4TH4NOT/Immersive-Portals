@@ -25,8 +25,10 @@ import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
 import qouteall.q_misc_util.my_util.LimitedLogger;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -75,6 +77,16 @@ public class IPMcHelper {
     // includes global portals
     public static Stream<Portal> getNearbyPortals(Entity center, double range) {
         return getNearbyPortals(center.level(), center.position(), range);
+    }
+    
+    // includes global portals
+    public static @Nullable Portal findPortal(Level world, UUID portalId) {
+        if (McHelper.getEntityByUUID(world, portalId) instanceof Portal portal) {
+            return portal;
+        }
+        return GlobalPortalStorage.getGlobalPortals(world).stream()
+            .filter(portal -> portal.getUUID().equals(portalId))
+            .findFirst().orElse(null);
     }
     
     // includes global portals

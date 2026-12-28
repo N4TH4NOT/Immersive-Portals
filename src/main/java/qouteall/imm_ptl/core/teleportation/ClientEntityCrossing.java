@@ -16,11 +16,11 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
+import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.ducks.IEClientAvatarState;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.portal.Portal;
-import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
 import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
 
 import java.util.HashMap;
@@ -119,15 +119,6 @@ public class ClientEntityCrossing {
         }
     }
     
-    private static @Nullable Portal findPortal(ClientLevel world, UUID portalId) {
-        if (McHelper.getEntityByUUID(world, portalId) instanceof Portal portal) {
-            return portal;
-        }
-        return GlobalPortalStorage.getGlobalPortals(world).stream()
-            .filter(portal -> portal.getUUID().equals(portalId))
-            .findFirst().orElse(null);
-    }
-    
     public static class RemoteCallables {
         /**
          * It's sent before the entity teleports on the server.
@@ -147,7 +138,7 @@ public class ClientEntityCrossing {
                 return;
             }
             
-            Portal portal = findPortal(world, portalId);
+            Portal portal = IPMcHelper.findPortal(world, portalId);
             
             if (portal == null) {
                 // avoid interpolating into unloaded chunks

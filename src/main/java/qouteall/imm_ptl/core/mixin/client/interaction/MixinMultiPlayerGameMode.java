@@ -12,6 +12,14 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.InteractionHand;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.item.component.PiercingWeapon;
+import net.minecraft.world.phys.EntityHitResult;
+import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
@@ -123,6 +131,57 @@ public abstract class MixinMultiPlayerGameMode implements IEClientPlayerInteract
     )
     private Packet<?> redirectSendInHandlePickItemFromBlock(Packet<?> packet) {
         return ip_redirectPacket(packet);
+    }
+    
+    @WrapMethod(method = "attack")
+    private void wrapAttack(Player player, Entity entity, Operation<Void> original) {
+        if (BlockManipulationClient.isPointingToEntityBehindPortal(entity)) {
+            BlockManipulationClient.interactWithRemoteEntity(() -> original.call(player, entity));
+        }
+        else {
+            original.call(player, entity);
+        }
+    }
+    
+    @WrapMethod(method = "interact")
+    private InteractionResult wrapInteract(Player player, Entity entity, EntityHitResult hitResult, InteractionHand hand, Operation<InteractionResult> original) {
+        if (BlockManipulationClient.isPointingToEntityBehindPortal(entity)) {
+            InteractionResult[] result = new InteractionResult[1];
+            BlockManipulationClient.interactWithRemoteEntity(() -> result[0] = original.call(player, entity, hitResult, hand));
+            return result[0];
+        }
+        return original.call(player, entity, hitResult, hand);
+    }
+    
+    @WrapMethod(method = "handlePickItemFromEntity")
+    private void wrapHandlePickItemFromEntity(Entity entity, boolean includeData, Operation<Void> original) {
+        if (BlockManipulationClient.isPointingToEntityBehindPortal(entity)) {
+            BlockManipulationClient.interactWithRemoteEntity(() -> original.call(entity, includeData));
+        }
+        else {
+            original.call(entity, includeData);
+        }
+    }
+    
+    @WrapMethod(method = "piercingAttack")
+    private void wrapPiercingAttack(SwingAnimation swingAnimation, PiercingWeapon weapon, Operation<Void> original) {
+        if (BlockManipulationClient.isPointingToEntityBehindPortal(minecraft.crosshairPickEntity)) {
+            BlockManipulationClient.interactWithRemoteEntity(() -> original.call(swingAnimation, weapon));
+        }
+        else {
+            original.call(swingAnimation, weapon);
+        }
+    }
+    
+    @ModifyArg(
+        method = {"attack", "interact", "handlePickItemFromEntity", "piercingAttack"},
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;send(Lnet/minecraft/network/protocol/Packet;)V"
+        )
+    )
+    private Packet<?> redirectEntityPacket(Packet<?> packet) {
+        return BlockManipulationClient.redirectEntityPacket(packet);
     }
     
     private static Packet<?> ip_redirectPacket(Packet<?> packet) {

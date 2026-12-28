@@ -89,14 +89,8 @@ public class BlockManipulationServer {
                 return true;
             }
         }
-        return IPMcHelper.getNearbyPortals(
-            player,
-            IPGlobal.maxNormalPortalRadius
-        ).anyMatch(portal ->
-            portal.getDestDim() == dimension &&
-                portal.isInteractableBy(player) &&
-                portal.transformPoint(playerPos).distanceToSqr(pos) <
-                    distanceSquare * portal.getScale() * portal.getScale()
+        return CrossPortalInteraction.canReachThroughPortals(
+            player, player.level().getServer().getLevel(dimension), new AABB(requestPos), Math.sqrt(distanceSquare)
         );
     }
     
