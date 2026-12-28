@@ -1,0 +1,21 @@
+{
+  "schema_version": "imm_ptl:v1",
+  "from": [
+    "minecraft:overworld"
+  ],
+  "to": "minecraft:the_nether",
+  "reversible": false,
+  "form": {
+    "type": "imm_ptl:scaling_square",
+    "from_frame_block": "minecraft:lapis_block",
+    "area_block": "minecraft:air",
+    "to_frame_block": "minecraft:gold_block",
+    "from_length": 2,
+    "to_length": 6,
+    "generate_frame_if_not_found": true
+  },
+  "trigger": {
+    "type": "imm_ptl:use_item",
+    "item": "minecraft:stick"
+  }
+}

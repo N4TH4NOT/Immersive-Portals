@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "immersive_portals_test",
+  "version": "1.0.0",
+  "name": "Immersive Portals tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "qouteall.imm_ptl.test.server.PortalServerTest"
+    ],
+    "fabric-client-gametest": [
+      "qouteall.imm_ptl.test.client.PortalRenderingTest",
+      "qouteall.imm_ptl.test.client.PortalTeleportationTest",
+      "qouteall.imm_ptl.test.client.PortalInteractionTest",
+      "qouteall.imm_ptl.test.client.PortalGenerationTest",
+      "qouteall.imm_ptl.test.client.PortalCommandTest",
+      "qouteall.imm_ptl.test.client.GlobalPortalTest",
+      "qouteall.imm_ptl.test.client.DimensionStackTest",
+      "qouteall.imm_ptl.test.client.PortalWandTest",
+      "qouteall.imm_ptl.test.client.ClientFeatureTest",
+      "qouteall.imm_ptl.test.client.GravityChangerTest",
+      "qouteall.imm_ptl.test.client.DedicatedServerTest"
+    ]
+  },
+  "depends": {
+    "immersive_portals": "*"
+  }
+}
