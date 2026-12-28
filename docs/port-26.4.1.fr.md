@@ -1,0 +1,91 @@
+# Portage vers Minecraft 26.4.1
+
+[English version](port-26.4.1.md)
+
+Ce document décrit le portage d'Immersive Portals depuis l'instantané amont 1.21.3 (la branche `main`) vers Minecraft Java 26.4.1 avec Fabric. La version amont est la référence pour le comportement.
+
+## Versions
+
+| Composant | Version |
+| --- | --- |
+| Minecraft | 26.4.1 |
+| Java | 25 |
+| Fabric Loader | 0.20.1 |
+| Fabric API | 0.170.1+26.4.1 |
+| Sodium (facultatif) | 0.9.4 |
+| Iris (facultatif) | 1.12.5 |
+| Gravity Changer, portage non officiel (facultatif) | 1.5.4-beta.1 |
+
+Le chargeur refuse les autres versions de Sodium et d'Iris, car le code de compatibilité dépend de leur fonctionnement interne.
+
+## Vulkan et OpenGL
+
+Minecraft 26.4.1 peut afficher avec Vulkan (par défaut) ou OpenGL. Le mod n'utilise que l'API graphique du jeu et prend donc en charge les deux. Il n'y a rien à configurer.
+
+La version amont utilise le tampon de stencil et des appels OpenGL, qui n'y sont pas disponibles. Chaque vue de portail est désormais rendue dans son propre tampon d'image, avec un masque de profondeur à la place du stencil, puis dessinée sur la surface du portail. Le code se trouve dans `qouteall.imm_ptl.core.render` :
+
+- `MyGameRenderer` rend une vue imbriquée. `LayerRenderContext` contient les objets du jeu qui ne peuvent servir qu'à une vue à la fois.
+- `RendererUsingLayers` rend les portails avant les objets translucides de la vue extérieure.
+- `FrontClipping` déplace le plan proche de la projection sur le plan du portail.
+- `FeatureClipping` coupe les entités qui sont à moitié passées dans un portail.
+- `TerrainBufferSize` réduit la mémoire vidéo utilisée par chaque dimension supplémentaire.
+
+## Différences avec la version amont
+
+- DimLib fait partie du code source (`qouteall.dimlib`), car aucune version n'est publiée pour cette version du jeu. L'auteur et la licence sont les mêmes.
+- L'intégration de Gravity Changer utilise le portage non officiel. Le mod d'origine n'est pas publié pour cette version. `/portal` et l'API restent identiques.
+- Le paquet de données d'exemple utilise l'étiquette de blocs `minecraft:supports_bamboo`, qui remplace `bamboo_plantable_on`.
+
+## Limitations connues
+
+- L'API graphique du jeu n'a pas de requêtes d'occlusion. Un portail caché derrière un mur est tout de même rendu s'il est dans le champ de vision. Les options `visibilityPrediction` et `useDepthClampForPortalRendering` n'ont aucun effet.
+- Avec Sodium, les vues à l'intérieur des portails ne choisissent les sections de tronçons que selon le champ de vision. L'élagage des grottes n'y est pas appliqué.
+- Avec des packs de shaders :
+  - les portails avec l'option « fuse view » sont rendus comme des portails normaux ;
+  - le voile des portails du Nether n'est pas rendu, pas plus que les moitiés d'entités qui traversent un portail (comme dans la version amont) ;
+  - les effets qui utilisent l'image précédente peuvent laisser des traces dans les portails, et les effets en espace écran peuvent montrer un fin liseré au bord des portails.
+- Le moteur de rendu expérimental des portails pour Iris n'est pas porté, car il a besoin du tampon de stencil.
+- Le contour lumineux des entités n'est pas rendu à l'intérieur des portails (comme dans la version amont).
+- Une section de tronçon qui entre pour la première fois dans une vue peut manquer un court instant, le temps d'être compilée. Le jeu fait de même sans portail.
+
+Ces défauts de la version amont ne sont pas corrigés par le portage :
+
+- Lorsqu'un bloc miné à travers un portail est terminé en différé par le serveur, celui-ci utilise la dimension de la personne qui joue.
+- Le champ `reversible` de la génération personnalisée de portails n'a aucun effet.
+- `/portal tp <entités> <dimension> <position>` ignore la dimension. Utilisez `/execute in <dimension> run portal tp …` à la place.
+
+## Tests
+
+| Commande | Contenu |
+| --- | --- |
+| `./gradlew test` | Tests unitaires |
+| `./gradlew runGameTest` | Tests sur un serveur, sans affichage |
+| `./gradlew runClientGameTest` | Tests dans le vrai client. Ils contrôlent des captures d'écran, les positions et la synchronisation avec le serveur |
+
+Options de `runClientGameTest` :
+
+- `-PtestFilter=<regex>` sélectionne des classes de test, par exemple `PortalRenderingTest`.
+- `-PtestScenes=<regex>` sélectionne des scènes de ces classes, par exemple `mirror`.
+- `-PgraphicsBackend=vulkan` ou `-PgraphicsBackend=opengl`
+- `-PallowSoftwareVulkan` autorise les pilotes Vulkan qui s'exécutent sur le processeur.
+- `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods.
+
+Les captures d'écran se trouvent dans `build/run/clientGameTest/screenshots`. Le workflow `.github/workflows/build.yml` lance tous ces tests avec des pilotes logiciels.
+
+### Ce qui a été vérifié
+
+Les tests ont été lancés sous Linux avec une AMD Radeon RX 7900 XTX (Mesa RADV) :
+
+| Configuration | Vulkan | OpenGL |
+| --- | --- | --- |
+| Sans autre mod | tous les tests client | `PortalRenderingTest` |
+| Sodium | rendu, téléportation, interaction, portails globaux, empilement de dimensions, baguette, écrans | `PortalRenderingTest` |
+| Iris sans pack de shaders | `PortalRenderingTest` | non testé |
+| Iris avec Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | une partie de `PortalRenderingTest` |
+| Gravity Changer | `GravityChangerTest`, `PortalTeleportationTest` | non testé |
+
+Gravity Changer a aussi été testé seul. Les positions, les collisions et la caméra sont identiques avec et sans Immersive Portals, dans les 6 directions.
+
+Les couches de validation Vulkan ne signalent aucune erreur venant du mod. Un monde de Minecraft 1.21.1 avec des portails globaux peut être mis à niveau.
+
+Windows, macOS, les cartes graphiques NVIDIA et Intel, les autres packs de shaders et les longues sessions multijoueur n'ont pas été testés.

@@ -1,0 +1,91 @@
+# Port to Minecraft 26.4.1
+
+[Version française](port-26.4.1.fr.md)
+
+This describes the port of Immersive Portals from the upstream 1.21.3 snapshot (the `main` branch) to Minecraft Java 26.4.1 with Fabric. The upstream version is the reference for the behavior.
+
+## Versions
+
+| Component | Version |
+| --- | --- |
+| Minecraft | 26.4.1 |
+| Java | 25 |
+| Fabric Loader | 0.20.1 |
+| Fabric API | 0.170.1+26.4.1 |
+| Sodium (optional) | 0.9.4 |
+| Iris (optional) | 1.12.5 |
+| Gravity Changer, unofficial port (optional) | 1.5.4-beta.1 |
+
+Other versions of Sodium and Iris are rejected by the loader, because the compatibility code depends on their internals.
+
+## Vulkan and OpenGL
+
+Minecraft 26.4.1 can render with Vulkan (the default) or OpenGL. The mod only uses the graphics API of the game, so it supports both of them. There is nothing to configure.
+
+Upstream uses the stencil buffer and OpenGL calls, which are not available there. Every portal view is now rendered into its own framebuffer, with a depth mask instead of the stencil, and is then drawn on the portal area. The code is in `qouteall.imm_ptl.core.render`:
+
+- `MyGameRenderer` renders a nested view. `LayerRenderContext` holds the objects of the game that can only be used by one view at a time.
+- `RendererUsingLayers` renders the portals before the translucent objects of the outer view.
+- `FrontClipping` moves the near plane of the projection to the portal plane.
+- `FeatureClipping` cuts the entities that are halfway through a portal.
+- `TerrainBufferSize` reduces the video memory that is used by every additional dimension.
+
+## Changes compared to upstream
+
+- DimLib is part of the source code (`qouteall.dimlib`), because it has no release for this version. It has the same author and license.
+- The Gravity Changer integration uses the unofficial port. The original mod has no release for this version. `/portal` and the API stay the same.
+- The example data pack uses the block tag `minecraft:supports_bamboo`, which replaces `bamboo_plantable_on`.
+
+## Known limitations
+
+- The graphics API of the game has no occlusion queries. A portal that is behind a wall is still rendered if it is in the view. The options `visibilityPrediction` and `useDepthClampForPortalRendering` have no effect.
+- With Sodium, the views inside portals only use the view frustum to select chunk sections. There is no cave culling in them.
+- With shader packs:
+  - the portals with the "fuse view" option are rendered like normal portals;
+  - the overlay of nether portals is not rendered, and neither are the halves of entities that are going through a portal (same as upstream);
+  - effects that use the previous frame can leave traces in portals, and effects in screen space can show a thin line at the edge of portals.
+- The experimental Iris portal renderer of upstream is not ported, because it needs the stencil buffer.
+- The glowing outline of entities is not rendered inside portals (same as upstream).
+- A chunk section that comes into a view for the first time can be missing for a moment, until it is compiled. The game does the same without portals.
+
+These upstream bugs are not fixed by the port:
+
+- When a block that is mined through a portal is finished by the server with a delay, the server uses the dimension of the player.
+- The field `reversible` of custom portal generation has no effect.
+- `/portal tp <entities> <dimension> <position>` ignores the dimension. Use `/execute in <dimension> run portal tp …` instead.
+
+## Tests
+
+| Command | Content |
+| --- | --- |
+| `./gradlew test` | Unit tests |
+| `./gradlew runGameTest` | Tests on a server, without graphics |
+| `./gradlew runClientGameTest` | Tests in the real client. They check screenshots, positions and the synchronization with the server |
+
+Options of `runClientGameTest`:
+
+- `-PtestFilter=<regex>` selects test classes, for example `PortalRenderingTest`.
+- `-PtestScenes=<regex>` selects scenes of these classes, for example `mirror`.
+- `-PgraphicsBackend=vulkan` or `-PgraphicsBackend=opengl`
+- `-PallowSoftwareVulkan` allows Vulkan drivers that run on the CPU.
+- `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods.
+
+The screenshots are in `build/run/clientGameTest/screenshots`. The workflow `.github/workflows/build.yml` runs all of these tests with software drivers.
+
+### What was checked
+
+The tests were run on Linux with an AMD Radeon RX 7900 XTX (Mesa RADV):
+
+| Configuration | Vulkan | OpenGL |
+| --- | --- | --- |
+| Without other mods | all client tests | `PortalRenderingTest` |
+| Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens | `PortalRenderingTest` |
+| Iris without shader pack | `PortalRenderingTest` | not tested |
+| Iris with Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | a part of `PortalRenderingTest` |
+| Gravity Changer | `GravityChangerTest`, `PortalTeleportationTest` | not tested |
+
+Gravity Changer was also tested alone. It gives the same positions, collisions and camera with and without Immersive Portals, in all 6 directions.
+
+The Vulkan validation layers report no error that comes from the mod. A world from Minecraft 1.21.1 with global portals can be upgraded.
+
+Windows, macOS, NVIDIA and Intel graphics cards, other shader packs and long multiplayer sessions were not tested.
