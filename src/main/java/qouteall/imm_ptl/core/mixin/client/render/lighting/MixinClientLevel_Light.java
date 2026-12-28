@@ -47,6 +47,13 @@ public abstract class MixinClientLevel_Light implements IEPortalLitLevel, BlockA
     
     @Inject(method = "setSectionDirtyWithNeighbors", at = @At("HEAD"))
     private void onSetSectionDirtyWithNeighbors(int x, int y, int z, CallbackInfo ci) {
-        PortalLighting.onSectionChanged((ClientLevel) (Object) this, x, y, z);
+        PortalLighting.onSectionsChanged((ClientLevel) (Object) this, x - 1, y - 1, z - 1, x + 1, y + 1, z + 1);
+    }
+    
+    @Inject(method = "setSectionRangeDirty", at = @At("HEAD"))
+    private void onSetSectionRangeDirty(
+        int minX, int minY, int minZ, int maxX, int maxY, int maxZ, CallbackInfo ci
+    ) {
+        PortalLighting.onSectionsChanged((ClientLevel) (Object) this, minX, minY, minZ, maxX, maxY, maxZ);
     }
 }

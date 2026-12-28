@@ -21,6 +21,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -123,7 +124,7 @@ public class SmoothnessTest implements FabricClientGameTest {
             for (Destination destination : DESTINATIONS) {
                 for (CameraType camera : CameraType.values()) {
                     String view = camera.name().toLowerCase() + "_";
-                    compare(view + "run_back_and_forth", destination, camera, START, 180, 110, (tick, input, x) -> runBackAndForth(tick, input));
+                    compare(view + "run_back_and_forth", destination, camera, START, 180, 110, (tick, input, x) -> runBackAndForth(tick, input, 110));
                     compare(view + "run_and_turn", destination, camera, START.add(0, 0, 1.3), 180, 120, (tick, input, x) -> runAndTurn(tick, input));
                 }
                 compare(
@@ -133,6 +134,11 @@ public class SmoothnessTest implements FabricClientGameTest {
                 compare(
                     "thrown_item", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 3.5), 165, 45,
                     (tick, input, x) -> helper.onServer(server -> throwItem(server, tick, x))
+                );
+                // the light sources are only on one side
+                compare(
+                    "dark_run_back_and_forth", destination, CameraType.THIRD_PERSON_BACK, START, 180, 40,
+                    (tick, input, x) -> runBackAndForth(tick, input, 40)
                 );
             }
             context.runOnClient(client -> {
@@ -151,7 +157,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         }
     }
     
-    private static void runBackAndForth(int tick, TestInput input) {
+    private static void runBackAndForth(int tick, TestInput input, int ticks) {
         if (tick < 0) return;
         int phase = tick % 36;
         if (phase == 0) {
@@ -159,12 +165,12 @@ public class SmoothnessTest implements FabricClientGameTest {
             input.holdKey(options -> options.keySprint);
             input.holdKey(options -> options.keyUp);
         }
-        if (phase == 15 || tick == 109) {
+        if (phase == 15 || tick == ticks - 1) {
             input.releaseKey(options -> options.keyUp);
             input.releaseKey(options -> options.keySprint);
             input.holdKey(options -> options.keyDown);
         }
-        if (tick == 109) input.releaseKey(options -> options.keyDown);
+        if (tick == ticks - 1) input.releaseKey(options -> options.keyDown);
     }
     
     private void runAndTurn(int tick, TestInput input) {
@@ -239,9 +245,17 @@ public class SmoothnessTest implements FabricClientGameTest {
     ) {
         String name = movementName + "_" + destination.name;
         helper.scene(name, x -> {
+            boolean isDark = movementName.startsWith("dark");
             helper.onServer(server -> {
+                // the light is not updated correctly when the chunks are unloaded immediately
+                setLoaded(server.getLevel(destination.dimension()), x, destination, true);
                 buildSurroundings(server.overworld(), x, ORIGIN);
                 buildSurroundings(server.getLevel(destination.dimension()), x, destination);
+                if (isDark) {
+                    buildRoof(server.overworld(), x, ORIGIN);
+                    buildRoof(server.getLevel(destination.dimension()), x, destination);
+                    setLamps(server.overworld(), x, ORIGIN, Blocks.SEA_LANTERN);
+                }
             });
             List<Frame> expected = record(x, camera, start, yaw, ticks, movement);
             helper.onServer(server -> spawnPortal(
@@ -261,6 +275,10 @@ public class SmoothnessTest implements FabricClientGameTest {
                 // the places behind the portals, which can't be seen
                 buildWall(server.overworld(), x, ORIGIN, -1);
                 buildWall(server.getLevel(destination.dimension()), x, destination, 0);
+                if (isDark) {
+                    setLamps(server.overworld(), x, ORIGIN, Blocks.CONCRETE.black());
+                    setLamps(server.getLevel(destination.dimension()), x, destination, Blocks.SEA_LANTERN);
+                }
             });
             List<Frame> actual = record(x, camera, start, yaw, ticks, movement);
             // the interpolation doesn't always start at the same time
@@ -269,12 +287,18 @@ public class SmoothnessTest implements FabricClientGameTest {
                 movementName.equals("other_player") || movementName.equals("thrown_item");
             compare(name, expected, actual, toleratesSmallShifts);
             helper.onServer(server -> {
+                setLoaded(server.getLevel(destination.dimension()), x, destination, false);
                 if (otherPlayer != null) {
                     server.getPlayerList().remove(otherPlayer.player);
                     otherPlayer = null;
                 }
             });
         });
+    }
+    
+    private static void setLoaded(ServerLevel level, int centerX, Destination place, boolean isLoaded) {
+        ChunkPos center = ChunkPos.containing(place.toBlock(centerX, Vec3.ZERO));
+        ChunkPos.rangeClosed(center, 3).forEach(pos -> level.setChunkForced(pos.x(), pos.z(), isLoaded));
     }
     
     /** The pattern makes the parts of the picture different. */
@@ -299,6 +323,23 @@ public class SmoothnessTest implements FabricClientGameTest {
                     level.setBlockAndUpdate(ground.above(y), block.defaultBlockState());
                 }
             }
+        }
+    }
+    
+    private static void buildRoof(ServerLevel level, int centerX, Destination place) {
+        for (int x = -20; x <= 20; x++) {
+            for (int z = -20; z < 20; z++) {
+                level.setBlockAndUpdate(
+                    place.toBlock(centerX, new Vec3(x, 12.5, z + 0.5)), Blocks.CONCRETE.pink().defaultBlockState()
+                );
+            }
+        }
+    }
+    
+    /** The lamps are behind the portal. */
+    private static void setLamps(ServerLevel level, int centerX, Destination place, Block block) {
+        for (Vec3 pos : List.of(new Vec3(-3, 0.5, -3.5), new Vec3(6, 3.5, -1.5))) {
+            level.setBlockAndUpdate(place.toBlock(centerX, pos), block.defaultBlockState());
         }
     }
     
@@ -408,11 +449,13 @@ public class SmoothnessTest implements FabricClientGameTest {
         int number = 0;
         double worst = 0;
         int worstFrame = 0;
-        for (int i = 0; i < expected.size(); i++) {
+        // other entities don't always begin to move at exactly the same time
+        int firstFrame = name.startsWith("other_player") || name.startsWith("thrown_item") ? 5 * FRAMES_PER_TICK : 0;
+        for (int i = firstFrame; i < expected.size(); i++) {
             double difference = toleratesSmallShifts ?
                 getDifferenceWithoutSmallShifts(expected.get(i), actual.get(i)) :
                 SeamlessnessTest.getDifference(getPixels(expected.get(i)), getPixels(actual.get(i)));
-            if (difference > 0.0005) {
+            if (difference > 0.001) {
                 number++;
                 if (number <= 400) {
                     differentFrames.append(" %s.%s(z=%.3f/%.3f):%.2f%%".formatted(

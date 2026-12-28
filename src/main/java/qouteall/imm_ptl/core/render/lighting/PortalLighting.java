@@ -212,6 +212,15 @@ public class PortalLighting {
         }
     }
     
+    public static void onSectionsChanged(
+        ClientLevel level, int minX, int minY, int minZ, int maxX, int maxY, int maxZ
+    ) {
+        if (!areas.isEmpty()) {
+            onChanged(level, getSectionBox(SectionPos.asLong(minX, minY, minZ))
+                .minmax(getSectionBox(SectionPos.asLong(maxX, maxY, maxZ))));
+        }
+    }
+    
     private static AABB getSectionBox(long section) {
         double x = SectionPos.sectionToBlockCoord(SectionPos.x(section));
         double y = SectionPos.sectionToBlockCoord(SectionPos.y(section));
