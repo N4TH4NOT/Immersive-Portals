@@ -41,6 +41,14 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             return sodiumLoaded;
         }
         
+        if (mixinClassName.contains("SoundPhysics")) {
+            return fabricLoader.isModLoaded("sound_physics_remastered");
+        }
+        
+        if (mixinClassName.contains("PresenceFootsteps")) {
+            return fabricLoader.isModLoaded("presencefootsteps");
+        }
+        
         if (mixinClassName.contains("Flywheel")) {
             boolean flywheelLoaded = fabricLoader.isModLoaded("flywheel");
             return flywheelLoaded;

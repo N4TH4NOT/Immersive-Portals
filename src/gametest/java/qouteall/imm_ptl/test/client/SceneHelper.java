@@ -79,10 +79,10 @@ public class SceneHelper implements AutoCloseable {
     private int sceneCount = 0;
     
     public SceneHelper(ClientGameTestContext context) {
-        this(context, false);
+        this(context, false, false);
     }
     
-    public SceneHelper(ClientGameTestContext context, boolean isDedicatedServer) {
+    public SceneHelper(ClientGameTestContext context, boolean isDedicatedServer, boolean generatesStructures) {
         this.context = context;
         if (isDedicatedServer) {
             Properties properties = new Properties();
@@ -95,7 +95,10 @@ public class SceneHelper implements AutoCloseable {
         }
         else {
             setSingleplayer(
-                context.worldBuilder().adjustSettings(settings -> settings.setAllowCommands(true)).create()
+                context.worldBuilder().adjustSettings(settings -> {
+                    settings.setAllowCommands(true);
+                    settings.setGenerateStructures(generatesStructures);
+                }).create()
             );
         }
         checkGraphicsBackend();

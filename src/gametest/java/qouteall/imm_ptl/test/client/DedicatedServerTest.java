@@ -18,7 +18,7 @@ import static qouteall.imm_ptl.test.TestPortals.fill;
 public class DedicatedServerTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
-        try (SceneHelper helper = new SceneHelper(context, true)) {
+        try (SceneHelper helper = new SceneHelper(context, true, false)) {
             int x = 0;
             helper.makePortalToNetherRoom(x);
             helper.onServer(server -> fill(

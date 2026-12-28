@@ -17,6 +17,11 @@
     "iris.MixinIrisMatrixUniforms",
     "iris.MixinIrisShaderCreator",
     "iris.MixinIrisVulkanSamplerHeap",
+    "presence_footsteps.IEPresenceFootstepsGenerator",
+    "presence_footsteps.IEPresenceFootstepsMotionTracker",
+    "presence_footsteps.MixinPresenceFootstepsSoundInstance",
+    "presence_footsteps.MixinPresenceFootstepsSoundPlayer",
+    "presence_footsteps.MixinPresenceFootstepsTargetSelector",
     "sodium.IESodiumDefaultChunkRenderer",
     "sodium.IESodiumViewport",
     "sodium.MixinSodiumChunkRenderList",
@@ -27,6 +32,8 @@
     "sodium.MixinSodiumRenderRegionManager",
     "sodium.MixinSodiumRenderSectionManager",
     "sodium.MixinSodiumUniformBufferManager",
-    "sodium.MixinSodiumWorldRenderer"
+    "sodium.MixinSodiumWorldRenderer",
+    "sound_physics.MixinSoundPhysics",
+    "sound_physics.MixinSoundPhysicsChannel"
   ]
 }

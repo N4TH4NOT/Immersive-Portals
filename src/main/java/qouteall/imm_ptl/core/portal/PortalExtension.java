@@ -60,6 +60,20 @@ public class PortalExtension {
     
     public boolean bindCluster = true;
     
+    /**
+     * Whether the destination is moved together with the structure that the portal is saved in.
+     * null: only if the destination is inside the structure.
+     * {@link PortalStructurePlacement}
+     */
+    @Nullable
+    public String structureDestination;
+    
+    /**
+     * If true, the portal flickers where it's exactly on the surface of a block.
+     * Otherwise the portal is in front of the block.
+     */
+    public boolean flickersOnBlocks = false;
+    
     // these are stored in data
     @Nullable
     public UUID reversePortalId;
@@ -101,6 +115,9 @@ public class PortalExtension {
             bindCluster = true;
         }
         
+        flickersOnBlocks = compoundTag.getBoolean("flickersOnBlocks").orElse(false);
+        structureDestination = compoundTag.getString("structureDestination").orElse(null);
+        
         reversePortalId = compoundTag.read("reversePortalId", UUIDUtil.CODEC).orElse(null);
         flippedPortalId = compoundTag.read("flippedPortalId", UUIDUtil.CODEC).orElse(null);
         parallelPortalId = compoundTag.read("parallelPortalId", UUIDUtil.CODEC).orElse(null);
@@ -112,6 +129,12 @@ public class PortalExtension {
         }
         compoundTag.putBoolean("adjustPositionAfterTeleport", adjustPositionAfterTeleport);
         compoundTag.putBoolean("bindCluster", bindCluster);
+        if (flickersOnBlocks) {
+            compoundTag.putBoolean("flickersOnBlocks", true);
+        }
+        if (structureDestination != null) {
+            compoundTag.putString("structureDestination", structureDestination);
+        }
         if (reversePortalId != null) {
             compoundTag.store("reversePortalId", UUIDUtil.CODEC, reversePortalId);
         }

@@ -397,6 +397,8 @@ public class Portal extends Entity implements
         Helper.putVec3d(compoundTag, "axisW", axisW);
         Helper.putVec3d(compoundTag, "axisH", axisH);
         Helper.putWorldId(compoundTag, "dimensionTo", dimensionTo);
+        // used by structures
+        Helper.putWorldId(compoundTag, "dimensionFrom", level().dimension());
         Helper.putVec3d(compoundTag, "destination", getDestPos());
         
         if (specificPlayerId != null) {

@@ -13,15 +13,23 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.portal.PortalExtension;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
+import qouteall.imm_ptl.core.portal.PortalStructurePlacement;
 import qouteall.imm_ptl.core.portal.nether_portal.BreakablePortalEntity;
 import qouteall.imm_ptl.test.TestPortals;
 import qouteall.q_misc_util.my_util.DQuaternion;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /** Tests that don't need a client. */
 public class PortalServerTest {
@@ -178,6 +186,82 @@ public class PortalServerTest {
                 helper.assertBlockPresent(Blocks.AIR, new BlockPos(3, 3, 4));
             })
             .thenSucceed();
+    }
+    
+    /** Every point must be connected to the same part of the structure as before. */
+    @GameTest
+    public void portalFollowsStructure(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos corner = helper.absolutePos(new BlockPos(1, 1, 1));
+        Vec3 outside = new Vec3(1000.5, 70, -500.5);
+        Consumer<Portal> rotate = portal ->
+            portal.setRotation(DQuaternion.rotationByDegrees(new Vec3(1, 1, 0).normalize(), 70));
+        List<Portal> originals = List.of(
+            TestPortals.spawnPortal(level, Vec3.atLowerCornerOf(corner).add(1.5, 1.5, 1), 1, 2,
+                level.dimension(), Vec3.atLowerCornerOf(corner).add(4.25, 3.5, 5), rotate),
+            // only the first side is in the structure
+            TestPortals.spawnPortal(level, Vec3.atLowerCornerOf(corner).add(1.5, 4.5, 1), 1, 2,
+                level.dimension(), outside, rotate),
+            TestPortals.spawnPortal(level, Vec3.atLowerCornerOf(corner).add(3.5, 4.5, 1), 1, 2,
+                Level.NETHER, outside, portal ->
+                    PortalExtension.get(portal).structureDestination = PortalStructurePlacement.RELATIVE)
+        );
+        StructureTemplate template = StructureTemplate.createFromWorld(
+            level, corner, new BlockPos(6, 6, 6), "", true, List.of()
+        );
+        originals.forEach(Entity::discard);
+        
+        int height = 0;
+        for (Mirror mirror : Mirror.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                height += 10;
+                BlockPos newCorner = corner.above(height);
+                template.placeInWorld(
+                    level, newCorner, newCorner, new StructurePlaceSettings().setMirror(mirror).setRotation(rotation),
+                    level.getRandom(), 2
+                );
+                List<Portal> portals = level.getEntitiesOfClass(
+                    Portal.class, AABB.encapsulatingFullBlocks(newCorner.offset(-7, 0, -7), newCorner.offset(7, 7, 7))
+                );
+                helper.assertValueEqual(3, portals.size(), "the number of portals");
+                for (int i = 0; i < 3; i++) {
+                    Portal original = originals.get(i);
+                    Vec3 newOrigin = transform(original.getOriginPos(), corner, newCorner, mirror, rotation);
+                    Portal placed = portals.stream()
+                        .filter(portal -> portal.getOriginPos().distanceTo(newOrigin) < 0.001).findFirst().orElseThrow();
+                    boolean isRelative = i != 1;
+                    if (!isRelative && mirror != Mirror.NONE) {
+                        // the destination is not mirrored, so there is no correct result
+                        assertNear(helper, outside, placed.getDestPos(), 0.001, "The destination");
+                        continue;
+                    }
+                    for (Vec3 offset : List.of(Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1))) {
+                        Vec3 point = original.getOriginPos().add(offset);
+                        Vec3 result = original.transformPoint(point);
+                        assertNear(
+                            helper,
+                            isRelative ? transform(result, corner, newCorner, mirror, rotation) : result,
+                            placed.transformPoint(transform(point, corner, newCorner, mirror, rotation)),
+                            0.001, "%s %s %s".formatted(i, mirror, rotation)
+                        );
+                    }
+                    assertNear(
+                        helper,
+                        transform(original.getOriginPos().add(original.getNormal()), corner, newCorner, mirror, rotation),
+                        newOrigin.add(placed.getNormal()), 0.001, "The front side"
+                    );
+                    helper.assertValueEqual(original.getDestDim(), placed.getDestDim(), "the destination dimension");
+                }
+                portals.forEach(Entity::discard);
+            }
+        }
+        helper.succeed();
+    }
+    
+    private static Vec3 transform(Vec3 pos, BlockPos corner, BlockPos newCorner, Mirror mirror, Rotation rotation) {
+        return StructureTemplate.transform(
+            pos.subtract(Vec3.atLowerCornerOf(corner)), mirror, rotation, BlockPos.ZERO
+        ).add(Vec3.atLowerCornerOf(newCorner));
     }
     
     private static List<BreakablePortalEntity> getBreakablePortals(GameTestHelper helper) {

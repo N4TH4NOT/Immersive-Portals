@@ -14,6 +14,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import qouteall.imm_ptl.core.compat.presence_footsteps_compatibility.PresenceFootstepsInterface;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPMcHelper;
@@ -109,6 +110,7 @@ public class ClientEntityCrossing {
         McHelper.setEyePos(entity, portal.transformPoint(eyePos), portal.transformPoint(lastTickEyePos));
         McHelper.updateBoundingBox(entity);
         transformCloak(entity, portal);
+        PresenceFootstepsInterface.invoker.onEntityCrossed(entity, portal, eyePos);
         
         CrossPortalEntityRenderer.onEntityCrossed(entity, portal);
     }

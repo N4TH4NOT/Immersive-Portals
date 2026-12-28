@@ -96,7 +96,8 @@ public class CollisionHelper {
             zForward ? box.maxZ : box.minZ
         );
         
-        return testingPos.subtract(planePos).dot(planeNormal) < 0;
+        // a wall that touches the plane is also behind it
+        return testingPos.subtract(planePos).dot(planeNormal) < 1.0E-5;
     }
     
     public static boolean canCollideWithPortal(

@@ -9,6 +9,10 @@ import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import qouteall.imm_ptl.core.compat.presence_footsteps_compatibility.OnPresenceFootstepsPresent;
+import qouteall.imm_ptl.core.compat.presence_footsteps_compatibility.PresenceFootstepsInterface;
+import qouteall.imm_ptl.core.compat.sound_physics_compatibility.OnSoundPhysicsPresent;
+import qouteall.imm_ptl.core.compat.sound_physics_compatibility.SoundPhysicsInterface;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPMcHelper;
@@ -104,6 +108,16 @@ public class IPModEntryClient implements ClientModInitializer {
         }
         else {
             Helper.log("Sodium is not present");
+        }
+        
+        if (FabricLoader.getInstance().isModLoaded("sound_physics_remastered")) {
+            Helper.log("Sound Physics Remastered is present");
+            SoundPhysicsInterface.invoker = new OnSoundPhysicsPresent();
+        }
+        
+        if (FabricLoader.getInstance().isModLoaded("presencefootsteps")) {
+            Helper.log("Presence Footsteps is present");
+            PresenceFootstepsInterface.invoker = new OnPresenceFootstepsPresent();
         }
         
         if (FabricLoader.getInstance().isModLoaded("iris")) {

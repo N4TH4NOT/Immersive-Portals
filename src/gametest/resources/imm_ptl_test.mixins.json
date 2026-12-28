@@ -11,7 +11,8 @@
     "ClientAvatarStateAccessor",
     "MixinCardinalLighting",
     "MixinDeltaTrackerTimer",
-    "MixinLighting"
+    "MixinLighting",
+    "SoundEngineAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

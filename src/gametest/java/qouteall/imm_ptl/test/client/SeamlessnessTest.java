@@ -26,6 +26,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
+import qouteall.imm_ptl.core.teleportation.CrossPortalSound;
 import qouteall.imm_ptl.core.teleportation.ServerTeleportationManager;
 import qouteall.q_misc_util.my_util.DQuaternion;
 import com.mojang.logging.LogUtils;
@@ -37,6 +38,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.sounds.SoundEventListener;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
@@ -60,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import static qouteall.imm_ptl.test.TestPortals.spawnPortal;
@@ -99,7 +102,12 @@ public class SeamlessnessTest implements FabricClientGameTest {
         TURNING_LEFT("_turning", -1, Level.OVERWORLD),
         OTHER_DIMENSION("_dimension", 0, ResourceKey.create(
             Registries.DIMENSION, Identifier.fromNamespaceAndPath("immersive_portals_test", "overworld_copy")
-        ));
+        )),
+        /**
+         * There are only full blocks behind the portal.
+         * The pictures are not compared because these blocks make the visible blocks next to them a bit darker.
+         */
+        IN_WALL("_in_wall", 0, Level.OVERWORLD);
         
         final String suffix;
         final int quarterTurns;
@@ -209,6 +217,9 @@ public class SeamlessnessTest implements FabricClientGameTest {
         /** The part of the corridor that nobody should see. It has the same light. */
         private void buildWrongPart(ServerLevel level, boolean second, int fromZ, int toZ) {
             fill(level, second, new BlockPos(-2, GROUND - 1, toZ), new BlockPos(2, GROUND + 3, fromZ), Blocks.CONCRETE.red());
+            if (kind == Kind.IN_WALL) {
+                return;
+            }
             fill(level, second, new BlockPos(-1, GROUND, toZ), new BlockPos(1, GROUND + 2, fromZ), Blocks.AIR);
             fill(level, second, new BlockPos(0, GROUND + 2, toZ), new BlockPos(0, GROUND + 2, fromZ), Blocks.LIGHT);
             closeEnds(level, second);
@@ -240,7 +251,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
             helper.command("gamerule spawn_mobs false");
             for (CameraType camera : CameraType.values()) {
                 String name = camera.name().toLowerCase();
-                compare(ownMovement(name + "_walk", camera, 180, 0, 45, 34, options -> options.keyUp), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION);
+                compare(ownMovement(name + "_walk", camera, 180, 0, 45, 34, options -> options.keyUp), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
                 compare(ownMovement(
                     name + "_look_aside", camera, 235, 20, 40, 34, options -> options.keyUp, options -> options.keyLeft
                 ), Kind.STRAIGHT, Kind.TURNING_LEFT, Kind.OTHER_DIMENSION);
@@ -248,12 +259,12 @@ public class SeamlessnessTest implements FabricClientGameTest {
             compare(ownMovement(
                 "sprint_jump", CameraType.FIRST_PERSON, 180, 10, 40, 30,
                 options -> options.keySprint, options -> options.keyUp, options -> options.keyJump
-            ), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION);
+            ), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
             
-            compare(otherPlayer("other_player_leaves", new Vec3(1.2, GROUND, 3.5), 170), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION);
-            compare(otherPlayer("other_player_arrives", new Vec3(1.2, GROUND, -11.5), 10), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION);
-            compare(mob("mob_leaves", new Vec3(1.2, GROUND, 3.5), 170), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION);
-            compare(mob("mob_arrives", new Vec3(1.2, GROUND, -11.5), 10), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION);
+            compare(otherPlayer("other_player_leaves", new Vec3(1.2, GROUND, 3.5), 170), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
+            compare(otherPlayer("other_player_arrives", new Vec3(1.2, GROUND, -11.5), 10), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
+            compare(mob("mob_leaves", new Vec3(1.2, GROUND, 3.5), 170), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
+            compare(mob("mob_arrives", new Vec3(1.2, GROUND, -11.5), 10), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
             if (!errors.isEmpty()) {
                 throw new AssertionError("The portal is noticeable:\n" + String.join("\n", errors));
             }
@@ -433,7 +444,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
                     trace(expected, actual);
                 }
                 int errorNumber = errors.size();
-                compare(name, expected, actual, errors);
+                compare(name, expected, actual, kind != Kind.IN_WALL, errors);
                 errors.subList(errorNumber, errors.size()).forEach(LOGGER::error);
             });
         }
@@ -460,6 +471,17 @@ public class SeamlessnessTest implements FabricClientGameTest {
         FrameTime.partialTick = 0F;
         context.waitTicks(2);
         
+        AtomicInteger footsteps = new AtomicInteger();
+        SoundEventListener listener = (sound, soundEvent, range, isEngineLoaded) -> {
+            if (sound.getIdentifier().getPath().contains("step") &&
+                CrossPortalSound.getApparentPosition(sound).distanceTo(sound.isRelative() ?
+                    Vec3.ZERO : Minecraft.getInstance().player.getEyePosition()) < 20
+            ) {
+                footsteps.incrementAndGet();
+            }
+        };
+        context.runOnClient(client -> client.getSoundManager().addListener(listener));
+        
         List<Map<String, Double>> values = new ArrayList<>();
         List<CompletableFuture<int[]>> pictures = new ArrayList<>();
         int[] width = new int[1];
@@ -469,7 +491,9 @@ public class SeamlessnessTest implements FabricClientGameTest {
             FrameTime.partialTick = tick * 0.37F % 1;
             context.waitTick();
             context.runOnClient(client -> {
-                values.add(getValues(client, scene.subject.get(client), corridor));
+                Map<String, Double> newValues = getValues(client, scene.subject.get(client), corridor);
+                newValues.put("footsteps", (double) footsteps.get());
+                values.add(newValues);
                 CompletableFuture<int[]> picture = new CompletableFuture<>();
                 Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
                     try (image) {
@@ -481,6 +505,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
             });
         }
         FrameTime.partialTick = null;
+        context.runOnClient(client -> client.getSoundManager().removeListener(listener));
         while (!pictures.stream().allMatch(CompletableFuture::isDone)) {
             context.waitTick();
         }
@@ -496,7 +521,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
     private static void trace(Recording expected, Recording actual) {
         for (int i = 0; i < expected.frames.size(); i++) {
             StringBuilder line = new StringBuilder("tick " + i);
-            for (String key : List.of("posX", "posY", "posZ", "displayedPosZ", "velocityZ", "yaw", "bodyYaw", "walkSpeed", "age")) {
+            for (String key : List.of("posX", "posY", "posZ", "displayedPosZ", "velocityZ", "yaw", "bodyYaw", "walkSpeed", "age", "footsteps", "footstepSpeed")) {
                 line.append(" %s %.3f/%.3f".formatted(
                     key, expected.frames.get(i).values.getOrDefault(key, Double.NaN),
                     actual.frames.get(i).values.getOrDefault(key, Double.NaN)
@@ -558,6 +583,18 @@ public class SeamlessnessTest implements FabricClientGameTest {
             values.put("walkPosition", (double) livingEntity.walkAnimation.position());
             values.put("walkSpeed", (double) livingEntity.walkAnimation.speed());
         }
+        putSoundPosition(values, "entitySound", client, corridor, CrossPortalSound.getApparentPosition(entity));
+        boolean isSoundInSecondPart = corridor.kind != null;
+        putSoundPosition(
+            values, "farSound", client, corridor,
+            CrossPortalSound.getApparentPosition(
+                ClientWorldLoader.getWorld(corridor.dimension(isSoundInSecondPart)),
+                corridor.toWorld(new Vec3(1.2, GROUND, -7), isSoundInSecondPart)
+            )
+        );
+        if (SoundMods.IS_PRESENCE_FOOTSTEPS_LOADED && entity instanceof LivingEntity) {
+            values.put("footstepSpeed", SoundMods.getFootstepSpeed(entity));
+        }
         if (entity instanceof LocalPlayer player) {
             values.put("handYaw", (double) player.yBob - yawOffset);
             values.put("handPitch", (double) player.xBob);
@@ -572,6 +609,18 @@ public class SeamlessnessTest implements FabricClientGameTest {
         return values;
     }
     
+    /** The position relative to the player */
+    private static void putSoundPosition(
+        Map<String, Double> values, String name, Minecraft client, Corridor corridor, @Nullable Vec3 result
+    ) {
+        if (result == null) {
+            values.put(name + "X", Double.NaN);
+            return;
+        }
+        int turns = corridor.isInSecondPart(client.player.position()) ? corridor.quarterTurns() : 0;
+        putPosition(values, name, Corridor.turn(result.subtract(client.player.getEyePosition()), -turns));
+    }
+    
     private static void putPosition(Map<String, Double> values, String name, Vec3 vec) {
         values.put(name + "X", vec.x);
         values.put(name + "Y", vec.y);
@@ -579,7 +628,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
     }
     
     private static void compare(
-        String name, Recording expected, Recording actual, List<String> errors
+        String name, Recording expected, Recording actual, boolean comparesPictures, List<String> errors
     ) {
         Map<String, String> valueErrors = new LinkedHashMap<>();
         double worst = 0;
@@ -589,7 +638,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
             Frame expectedFrame = expected.frames.get(i);
             Frame actualFrame = actual.frames.get(i);
             for (String key : expectedFrame.values.keySet()) {
-                if (i < 8 && !expectedFrame.values.containsKey("cameraX")) {
+                if (i < 10 && !expectedFrame.values.containsKey("cameraX")) {
                     // the start of the interpolation of other entities depends on the time
                     continue;
                 }
@@ -599,13 +648,15 @@ public class SeamlessnessTest implements FabricClientGameTest {
                 double difference = isYaw ?
                     Math.abs(Mth.wrapDegrees(expectedValue - actualValue)) : Math.abs(expectedValue - actualValue);
                 // most packets round the angles to a multiple of 1.4 degrees
-                if (!(difference <= (isYaw ? 0.5 : 0.0005))) {
+                // the distance until the first footstep is not always the same
+                double tolerance = key.equals("footsteps") ? 1 : isYaw ? 0.5 : 0.0005;
+                if (!(difference <= tolerance)) {
                     valueErrors.putIfAbsent(key, "%s at tick %s z=%.3f: expected %.4f but found %.4f".formatted(
                         key, i, actualFrame.values.getOrDefault("posZ", Double.NaN), expectedValue, actualValue
                     ));
                 }
             }
-            double difference = getDifference(expectedFrame, actualFrame);
+            double difference = comparesPictures ? getDifference(expectedFrame, actualFrame) : 0;
             if (difference > 0.0005) {
                 pictureErrors.append(" %s(z=%.2f):%.2f%%".formatted(i, actualFrame.values.getOrDefault("posZ", Double.NaN), difference * 100));
             }

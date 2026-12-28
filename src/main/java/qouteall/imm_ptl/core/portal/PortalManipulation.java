@@ -277,6 +277,8 @@ public class PortalManipulation {
         PortalExtension.get(to).adjustPositionAfterTeleport = PortalExtension.get(from).adjustPositionAfterTeleport;
         to.setCrossPortalCollisionEnabled(from.isCrossPortalCollisionEnabled());
         PortalExtension.get(to).bindCluster = PortalExtension.get(from).bindCluster;
+        PortalExtension.get(to).flickersOnBlocks = PortalExtension.get(from).flickersOnBlocks;
+        PortalExtension.get(to).structureDestination = PortalExtension.get(from).structureDestination;
         to.animation.defaultAnimation = from.animation.defaultAnimation.copy();
         to.setIsVisible(from.isVisible());
         

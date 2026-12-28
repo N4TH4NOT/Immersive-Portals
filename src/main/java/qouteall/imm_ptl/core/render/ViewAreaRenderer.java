@@ -29,6 +29,7 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.portal.PortalExtension;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
 import qouteall.q_misc_util.my_util.Plane;
@@ -55,6 +56,12 @@ public class ViewAreaRenderer {
      * Minecraft uses reversed depth
      */
     private static final float NEAREST_DEPTH = 1.0f;
+    
+    /**
+     * A portal can be exactly on the surface of a wall.
+     * Scaling around the camera makes the portal be in front of the wall and does not change where it's displayed.
+     */
+    private static final double SURFACE_SCALE = 1 - 3.0E-4;
     
     /**
      * @param viewMatrix       Converts the world coordinate relative to the camera to the view coordinate
@@ -119,17 +126,19 @@ public class ViewAreaRenderer {
         
         boolean needsFlippedVertices = portal instanceof Mirror;
         
+        double scale = PortalExtension.get(portal).flickersOnBlocks ? 1 : SURFACE_SCALE;
+        
         portal.renderViewAreaMesh(
             originRelativeToCamera,
             (p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y, p2z) -> {
-                addVertex(vertexPositions, p0x, p0y, p0z);
-                addVertex(vertexPositions, p1x, p1y, p1z);
-                addVertex(vertexPositions, p2x, p2y, p2z);
+                addVertex(vertexPositions, p0x, p0y, p0z, scale);
+                addVertex(vertexPositions, p1x, p1y, p1z, scale);
+                addVertex(vertexPositions, p2x, p2y, p2z, scale);
                 
                 if (needsFlippedVertices) {
-                    addVertex(flippedVertexPositions, p0x, p0y, p0z);
-                    addVertex(flippedVertexPositions, p2x, p2y, p2z);
-                    addVertex(flippedVertexPositions, p1x, p1y, p1z);
+                    addVertex(flippedVertexPositions, p0x, p0y, p0z, scale);
+                    addVertex(flippedVertexPositions, p2x, p2y, p2z, scale);
+                    addVertex(flippedVertexPositions, p1x, p1y, p1z, scale);
                 }
             }
         );
@@ -147,10 +156,10 @@ public class ViewAreaRenderer {
         );
     }
     
-    private static void addVertex(FloatArrayList list, double x, double y, double z) {
-        list.add((float) x);
-        list.add((float) y);
-        list.add((float) z);
+    private static void addVertex(FloatArrayList list, double x, double y, double z, double scale) {
+        list.add((float) (x * scale));
+        list.add((float) (y * scale));
+        list.add((float) (z * scale));
     }
     
     private static GpuBufferSlice uploadVertices(FloatArrayList vertexPositions) {

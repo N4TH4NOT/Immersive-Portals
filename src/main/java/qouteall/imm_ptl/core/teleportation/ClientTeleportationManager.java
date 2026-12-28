@@ -21,6 +21,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
+import qouteall.imm_ptl.core.compat.presence_footsteps_compatibility.PresenceFootstepsInterface;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPGlobal;
@@ -426,6 +427,8 @@ public class ClientTeleportationManager {
         isTeleportingTick = true;
         isTeleportingFrame = true;
         
+        CrossPortalSound.onPlayerTeleported(portal);
+        PresenceFootstepsInterface.invoker.onEntityCrossed(player, portal, thisTickEyePos);
         onCameraTeleported();
     }
     
@@ -443,6 +446,11 @@ public class ClientTeleportationManager {
         attributeProbe.tick(world, newCameraPos);
     }
     
+    
+    /** @return where the player was displayed in the last frame. null if it was teleported without a portal */
+    public static @Nullable Vec3 getLastPlayerEyePos() {
+        return lastPlayerEyePos;
+    }
     
     public static boolean isTeleportingFrequently() {
         return (tickTimeForTeleportation - lastTeleportGameTime <= 100) ||
@@ -469,6 +477,7 @@ public class ClientTeleportationManager {
         lastPlayerEyePos = null;
         
         RenderStates.updatePreRenderInfo(RenderStates.getPartialTick());
+        CrossPortalSound.onPlayerTeleported(null);
         onCameraTeleported();
     }
     

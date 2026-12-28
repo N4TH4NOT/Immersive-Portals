@@ -12,9 +12,9 @@ import net.minecraft.world.phys.Vec3;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.portal.BreakableMirror;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.portal.PortalExtension;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
 import qouteall.q_misc_util.my_util.DQuaternion;
-
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -48,6 +48,25 @@ public class PortalRenderingTest implements FabricClientGameTest {
                 checkHue(image, 0.32, 0.3, 238, "the blue wall beside the portal");
             });
             
+            // The portals are exactly on the surface of a wall.
+            helper.scene("on_wall", x -> {
+                helper.onServer(server -> {
+                    ServerLevel level = server.overworld();
+                    fill(level, new BlockPos(x - 4, GROUND, -5), new BlockPos(x + 4, GROUND + 4, -5), Blocks.CONCRETE.red());
+                    fill(level, new BlockPos(x + 92, GROUND, -8), new BlockPos(x + 108, GROUND + 10, -8), Blocks.CONCRETE.blue());
+                    spawnPortal(level, new Vec3(x - 1.5, GROUND + 1.5, -4), 3, 3, level.dimension(), new Vec3(x + 98.5, GROUND + 1.5, -4), p -> {});
+                    spawnPortal(level, new Vec3(x + 2.5, GROUND + 1.5, -4), 3, 3, level.dimension(), new Vec3(x + 102.5, GROUND + 1.5, -4),
+                        p -> PortalExtension.get(p).flickersOnBlocks = true);
+                });
+                helper.movePlayer(x + 0.5, GROUND, 0.5, 180, 0);
+                helper.waitForRendering();
+                BufferedImage image = helper.screenshot("on_wall");
+                double seamless = getRedRatio(image, 0.24, 0.42);
+                double flickering = getRedRatio(image, 0.58, 0.76);
+                if (seamless > 0 || flickering < 0.05) {
+                    throw new AssertionError("Visible part of the wall: %s, with flickering: %s".formatted(seamless, flickering));
+                }
+            });
             helper.scene("nether", x -> {
                 helper.onServer(server -> {
                     ServerLevel nether = server.getLevel(Level.NETHER);
@@ -343,5 +362,21 @@ public class PortalRenderingTest implements FabricClientGameTest {
                 checkHue(sideImage, 0.3, 0.7, 87, "the grass");
             });
         }
+    }
+    
+    /** How much of the area is red. The coordinates are between 0 and 1. */
+    private static double getRedRatio(BufferedImage image, double fromX, double toX) {
+        int number = 0;
+        int red = 0;
+        for (int x = (int) (fromX * image.getWidth()); x < toX * image.getWidth(); x++) {
+            for (int y = (int) (0.42 * image.getHeight()); y < 0.58 * image.getHeight(); y++) {
+                Color color = new Color(image.getRGB(x, y));
+                number++;
+                if (color.getRed() > color.getBlue()) {
+                    red++;
+                }
+            }
+        }
+        return (double) red / number;
     }
 }
