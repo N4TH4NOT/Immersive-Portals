@@ -152,11 +152,17 @@ public abstract class MixinServerEntity implements IEEntityTrackerEntry {
         tickCount = state.tickCount();
         teleportDelay = state.teleportDelay();
         wasOnGround = state.wasOnGround();
+        entity.needsSync = state.needsSync();
+        if (EntityPortalTransformation.isSimulatedByClient(entity)) {
+            // the position that was sent before is outdated
+            entity.getEntityData().packDirty();
+            return;
+        }
         Vec3 eyeOffset = McHelper.getEyeOffset(entity);
         // the client continues from the position that it knows
         positionCodec.setBase(portal.transformPoint(state.sentPos().add(eyeOffset)).subtract(eyeOffset));
         lastSentYRot = Mth.packDegrees(
-            state.sentYRot() + EntityPortalTransformation.getYawChange(portal, state.sentYRot())
+            state.sentYRot() + EntityPortalTransformation.getYawChange(entity, portal, state.sentYRot())
         );
         lastSentXRot = Mth.packDegrees(state.sentXRot());
         lastSentYHeadRot = Mth.packDegrees(
@@ -168,7 +174,6 @@ public abstract class MixinServerEntity implements IEEntityTrackerEntry {
         // The position would be sent immediately because a new entity was created and its data was changed.
         // It's not necessary because a new tracker sends all data.
         entity.getEntityData().packDirty();
-        entity.needsSync = state.needsSync();
         ip_onCrossPortal(portal);
     }
 }

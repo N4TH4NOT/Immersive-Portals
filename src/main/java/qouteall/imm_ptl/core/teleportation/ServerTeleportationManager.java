@@ -108,10 +108,6 @@ public class ServerTeleportationManager {
         Vec3 lastEyePos = entity.getEyePosition(0);
         Vec3 nextEyePos = entity.getEyePosition(1);
         
-        if (entity instanceof Projectile) {
-            nextEyePos = nextEyePos.add(McHelper.getWorldVelocity(entity));
-        }
-        
         boolean movedThroughPortal = portal.isMovedThroughPortal(lastEyePos, nextEyePos);
         return movedThroughPortal;
     }
@@ -445,6 +441,8 @@ public class ServerTeleportationManager {
         teleportingEntities.add(player);
         
         Entity vehicle = player.getVehicle();
+        // the seat depends on the passengers
+        Vec3 vehicleOffset = vehicle == null ? Vec3.ZERO : McHelper.getVehicleOffsetFromPassenger(vehicle, player);
         if (vehicle != null) {
             ((IEServerPlayerEntity) player).ip_stopRidingWithoutTeleportRequest();
         }
@@ -463,8 +461,7 @@ public class ServerTeleportationManager {
         toWorld.addDuringTeleport(player);
         
         if (vehicle != null) {
-            Vec3 offset = McHelper.getVehicleOffsetFromPassenger(vehicle, player);
-            Vec3 vehiclePos = player.position().add(offset);
+            Vec3 vehiclePos = player.position().add(vehicleOffset);
             vehicle = teleportVehicleAcrossDimensions(
                 vehicle,
                 toWorld.dimension(),
@@ -472,8 +469,8 @@ public class ServerTeleportationManager {
             );
             McHelper.setPosAndLastTickPos(
                 vehicle,
-                player.position().add(offset),
-                McHelper.lastTickPosOf(player).add(offset)
+                vehiclePos,
+                McHelper.lastTickPosOf(player).add(vehicleOffset)
             );
             ((IEServerPlayerEntity) player).ip_startRidingWithoutTeleportRequest(vehicle);
             McHelper.adjustVehicle(player);
@@ -576,8 +573,8 @@ public class ServerTeleportationManager {
             });
         }
         
-        McHelper.setEyePos(entity, newEyePos, newLastTickEyePos);
-        McHelper.updateBoundingBox(entity);
+        PortalCollisionHandler.updateCollidingPortalAfterTeleportation(entity, newEyePos, newLastTickEyePos, 1);
+        CrossPortalProjectile.onCrossed(entity, portal);
         
         onTeleportedThroughPortal(entity, portal);
         EntityPortalTransformation.transformMovementTarget(entity, portal);
@@ -660,6 +657,9 @@ public class ServerTeleportationManager {
         if (portal.isMovedThroughPortal(
             eyePosLastTick.subtract(deltaMovement).subtract(deltaMovementDirection.scale(0.1)), eyePosThisTick
         )) {
+            if (entity instanceof Projectile projectile) {
+                return CrossPortalProjectile.getEyePosAfterCrossing(projectile, portal, eyePosThisTick);
+            }
             // don't interrupt the movement
             return portal.transformPoint(eyePosThisTick);
         }

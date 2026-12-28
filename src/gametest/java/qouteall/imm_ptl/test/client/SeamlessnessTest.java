@@ -21,6 +21,10 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.pig.Pig;
@@ -31,6 +35,7 @@ import qouteall.imm_ptl.core.teleportation.ServerTeleportationManager;
 import qouteall.q_misc_util.my_util.DQuaternion;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
@@ -265,6 +270,37 @@ public class SeamlessnessTest implements FabricClientGameTest {
             compare(otherPlayer("other_player_arrives", new Vec3(1.2, GROUND, -11.5), 10), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
             compare(mob("mob_leaves", new Vec3(1.2, GROUND, 3.5), 170), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
             compare(mob("mob_arrives", new Vec3(1.2, GROUND, -11.5), 10), Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL);
+            Kind[] kinds = {Kind.STRAIGHT, Kind.TURNING_RIGHT, Kind.OTHER_DIMENSION, Kind.IN_WALL};
+            compare(ownMovement("return_trip", CameraType.FIRST_PERSON, -0.5, 60, (tick, input) -> {
+                if (tick == 0) input.holdKey(options -> options.keyUp);
+                if (tick == 22) {
+                    input.releaseKey(options -> options.keyUp);
+                    input.holdKey(options -> options.keyDown);
+                }
+                if (tick == 45) input.releaseKey(options -> options.keyDown);
+            }), kinds);
+            compare(ownMovement("sneak", CameraType.THIRD_PERSON_BACK, -2.5, 45, (tick, input) -> {
+                if (tick == 0) {
+                    input.holdKey(options -> options.keyShift);
+                    input.holdKey(options -> options.keyUp);
+                }
+                if (tick == 40) {
+                    input.releaseKey(options -> options.keyShift);
+                    input.releaseKey(options -> options.keyUp);
+                }
+            }), kinds);
+            // stops next to the plane of the portal and turns around
+            compare(ownMovement("turn_around", CameraType.FIRST_PERSON, -3.3, 45, (tick, input) -> {
+                if (tick == 0) input.holdKey(options -> options.keyUp);
+                if (tick == 3) input.releaseKey(options -> options.keyUp);
+                if (tick > 8) {
+                    helper.context.runOnClient(client -> client.player.turn(60, 0));
+                }
+            }), kinds);
+            compare(boat("boat_first_person", CameraType.FIRST_PERSON), kinds);
+            compare(boat("boat_third_person", CameraType.THIRD_PERSON_BACK), kinds);
+            compare(thrown("item", level -> new ItemEntity(level, 0, 0, 0, new ItemStack(Items.DIAMOND)), new Vec3(0, 0.25, -0.35)), kinds);
+            compare(thrown("arrow", level -> EntityTypes.ARROW.create(level, EntitySpawnReason.COMMAND), new Vec3(0, 0.15, -0.9)), kinds);
             if (!errors.isEmpty()) {
                 throw new AssertionError("The portal is noticeable:\n" + String.join("\n", errors));
             }
@@ -288,6 +324,80 @@ public class SeamlessnessTest implements FabricClientGameTest {
                 }
             }
         );
+    }
+    
+    private interface InputAction {
+        void run(int tick, TestInput input);
+    }
+    
+    private Scene ownMovement(String name, CameraType camera, double z, int ticks, InputAction action) {
+        return new Scene(
+            name, camera, new Vec3(0.5, GROUND, z), 180, 10, ticks, client -> client.player,
+            (tick, corridor) -> {
+                if (tick >= 0) action.run(tick, helper.context.getInput());
+            }
+        );
+    }
+    
+    /** The player drives a boat through the portal. */
+    private Scene boat(String name, CameraType camera) {
+        return new Scene(
+            name, camera, new Vec3(0.5, GROUND, 1.5), 180, 10, 75, client -> client.player,
+            (tick, corridor) -> {
+                if (tick < 0) {
+                    helper.onServer(server -> {
+                        removeMob(server);
+                        Entity boat = EntityTypes.OAK_BOAT.create(server.overworld(), EntitySpawnReason.COMMAND);
+                        boat.setUUID(MOB_ID);
+                        boat.snapTo(corridor.toWorld(new Vec3(0.5, GROUND, 1.5), false), 180, 0);
+                        server.overworld().addFreshEntity(boat);
+                        server.getPlayerList().getPlayers().stream()
+                            .filter(player -> player != otherPlayer).findFirst().orElseThrow()
+                            .startRiding(boat, true, true);
+                    });
+                }
+                if (tick == 0) helper.context.getInput().holdKey(options -> options.keyUp);
+                if (tick == 65) helper.context.getInput().releaseKey(options -> options.keyUp);
+            }
+        );
+    }
+    
+    /** The player stands still and looks at something that flies through the portal. */
+    private Scene thrown(String name, Function<ServerLevel, Entity> type, Vec3 velocity) {
+        return new Scene(
+            name, CameraType.FIRST_PERSON, new Vec3(1.2, GROUND, 3.5), 170, 10, 45,
+            client -> findClientEntity(MOB_ID),
+            (tick, corridor) -> helper.onServer(server -> {
+                if (tick < 0) {
+                    removeMob(server);
+                    Entity entity = type.apply(server.overworld());
+                    entity.setUUID(MOB_ID);
+                    entity.setNoGravity(true);
+                    // items have a random velocity at first
+                    entity.setDeltaMovement(Vec3.ZERO);
+                    entity.snapTo(corridor.toWorld(new Vec3(0.3, GROUND + 1, 0), false), 0, 0);
+                    server.overworld().addFreshEntity(entity);
+                }
+                if (tick == 0) {
+                    Entity entity = findServerEntity(server, MOB_ID);
+                    alignPackets(entity);
+                    entity.setNoGravity(false);
+                    entity.setDeltaMovement(velocity);
+                    entity.needsSync = true;
+                }
+            })
+        );
+    }
+    
+    private void removeMob(MinecraftServer server) {
+        Entity mob = findServerEntity(server, MOB_ID);
+        if (mob != null) {
+            mob.discard();
+        }
+        if (otherPlayer != null) {
+            // don't touch the mob
+            otherPlayer.setPos(0, GROUND + 100, 0);
+        }
     }
     
     /** The player stands still and looks at another player that goes through the portal. */
@@ -394,11 +504,8 @@ public class SeamlessnessTest implements FabricClientGameTest {
     private static final UUID MOB_ID = new UUID(3, 4);
     
     private void moveMob(MinecraftServer server, int tick, Corridor corridor) {
-        Entity mob = findServerEntity(server, MOB_ID);
         if (tick < 0) {
-            if (mob != null) {
-                mob.discard();
-            }
+            removeMob(server);
             Pig pig = EntityTypes.PIG.create(server.overworld(), EntitySpawnReason.COMMAND);
             pig.setUUID(MOB_ID);
             pig.removeAllGoals(goal -> true);
@@ -408,12 +515,9 @@ public class SeamlessnessTest implements FabricClientGameTest {
             pig.setYHeadRot(180);
             pig.setYBodyRot(180);
             server.overworld().addFreshEntity(pig);
-            if (otherPlayer != null) {
-                // don't touch the mob
-                otherPlayer.setPos(corridor.x + 20, GROUND + 20, 0);
-            }
             return;
         }
+        Entity mob = findServerEntity(server, MOB_ID);
         if (tick == 0) {
             alignPackets(mob);
         }
@@ -444,7 +548,9 @@ public class SeamlessnessTest implements FabricClientGameTest {
                     trace(expected, actual);
                 }
                 int errorNumber = errors.size();
-                compare(name, expected, actual, kind != Kind.IN_WALL, errors);
+                // the rotation of an item is random
+                boolean comparesPictures = kind != Kind.IN_WALL && !scene.name.equals("item");
+                compare(name, expected, actual, comparesPictures, errors);
                 errors.subList(errorNumber, errors.size()).forEach(LOGGER::error);
             });
         }
@@ -557,7 +663,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
         values.put("exists", 1.0);
         float partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
         values.put("partialTick", (double) partialTick);
-        float yawOffset = corridor.yawOffset(entity.position());
+        float yawOffset = corridor.yawOffset(entity.position()) * (entity instanceof AbstractArrow ? -1 : 1);
         int turns = corridor.isInSecondPart(entity.position()) ? corridor.quarterTurns() : 0;
         putPosition(values, "pos", corridor.fromWorld(entity.position()));
         // the entity can be on the wrong side of the portal, if it's displayed on the other side
@@ -649,7 +755,8 @@ public class SeamlessnessTest implements FabricClientGameTest {
                     Math.abs(Mth.wrapDegrees(expectedValue - actualValue)) : Math.abs(expectedValue - actualValue);
                 // most packets round the angles to a multiple of 1.4 degrees
                 // the distance until the first footstep is not always the same
-                double tolerance = key.equals("footsteps") ? 1 : isYaw ? 0.5 : 0.0005;
+                double tolerance = key.equals("footsteps") ? 1 : isYaw ? 0.5 : key.equals("pitch") ? 1.5 :
+                    name.startsWith("item") ? 0.005 : 0.0005;
                 if (!(difference <= tolerance)) {
                     valueErrors.putIfAbsent(key, "%s at tick %s z=%.3f: expected %.4f but found %.4f".formatted(
                         key, i, actualFrame.values.getOrDefault("posZ", Double.NaN), expectedValue, actualValue

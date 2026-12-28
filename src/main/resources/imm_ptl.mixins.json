@@ -19,6 +19,8 @@
     "common.chunk_sync.MixinServerGamePacketListenerImpl_ChunkSync",
     "common.collision.IEEntity_Collision",
     "common.collision.MixinEntity",
+    "common.collision.MixinExperienceOrb_Collision",
+    "common.collision.MixinItemEntity_Collision",
     "common.collision.MixinPlayer_Collision",
     "common.container_gui.MixinAbstractContainerMenu",
     "common.container_gui.MixinContainer",
@@ -79,6 +81,9 @@
     "common.position_sync.MixinServerboundMovePlayerPacketRot",
     "common.position_sync.MixinServerboundMovePlayerPacketStatusOnly",
     "common.position_sync.MixinServerGamePacketListenerImpl",
+    "common.projectile.MixinAbstractArrow",
+    "common.projectile.MixinProjectile",
+    "common.projectile.MixinProjectileUtil",
     "common.registry.IERegistryDataLoader"
   ],
   "client": [

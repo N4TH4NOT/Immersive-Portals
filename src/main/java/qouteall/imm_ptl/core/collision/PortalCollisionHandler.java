@@ -55,14 +55,13 @@ public class PortalCollisionHandler {
             // because that teleportation is based on rendering camera pos,
             // the camera pos is behind this tick pos,
             // this tick pos may go behind the portal before teleportation.
-            // use last tick pos to check whether it should collide
-            if (!CollisionHelper.mayEntityCollideWithPortal(
+            // use last tick pos to check whether it should collide.
+            // if the entity just came out of the portal, its last tick pos is behind the portal.
+            return !CollisionHelper.mayEntityCollideWithPortal(
                 entity, p.portal, CollisionHelper.getEyePosBeforeMovement(entity), entity.getBoundingBox()
-            )) {
-                return true;
-            }
-            
-            return false;
+            ) && !CollisionHelper.mayEntityCollideWithPortal(
+                entity, p.portal, McHelper.getEyePos(entity), entity.getBoundingBox()
+            );
         });
     }
     
@@ -358,6 +357,11 @@ public class PortalCollisionHandler {
         Entity entity, Vec3 newEyePos, Vec3 newLastTickEyePos, float partialTicks
     ) {
         ((IEEntity) entity).ip_clearCollidingPortal();
+        // The block behind the exit should not push it. The colliding portal may be updated later.
+        ((IEEntity) entity).ip_getOrCreatePortalCollisionHandler().lastActiveTime = getTiming(entity);
+        
+        McHelper.setEyePos(entity, newEyePos, newLastTickEyePos);
+        McHelper.updateBoundingBox(entity);
         
         McHelper.findEntitiesByBox(
             Portal.class,

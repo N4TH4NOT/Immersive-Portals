@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.core.PositionAndRotation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -19,6 +20,7 @@ import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.McHelper;
+import qouteall.imm_ptl.core.collision.PortalCollisionHandler;
 import qouteall.imm_ptl.core.ducks.IEClientAvatarState;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.portal.Portal;
@@ -83,6 +85,11 @@ public class ClientEntityCrossing {
         Vec3 pos = new Vec3(packet.getX(), packet.getY(), packet.getZ());
         entity.syncPacketPositionCodec(pos.x, pos.y, pos.z);
         
+        if (EntityPortalTransformation.isSimulatedByClient(entity)) {
+            // the calculation of the client may be one tick ahead or behind
+            return;
+        }
+        
         PositionAndRotation target = entity.getInterpolation().target();
         if (target == null) {
             target = entity.storePositionAndRotation();
@@ -106,9 +113,14 @@ public class ClientEntityCrossing {
         
         EntityPortalTransformation.transformInterpolation(entity, portal, eyeOffset);
         EntityPortalTransformation.rotateYaw(entity, portal);
-        McHelper.setWorldVelocity(entity, portal.transformLocalVec(McHelper.getWorldVelocity(entity)));
-        McHelper.setEyePos(entity, portal.transformPoint(eyePos), portal.transformPoint(lastTickEyePos));
-        McHelper.updateBoundingBox(entity);
+        Vec3 newVelocity = portal.transformLocalVec(McHelper.getWorldVelocity(entity));
+        Vec3 newEyePos = entity instanceof Projectile projectile ?
+            CrossPortalProjectile.getEyePosAfterCrossing(projectile, portal, eyePos) : portal.transformPoint(eyePos);
+        McHelper.setWorldVelocity(entity, newVelocity);
+        PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
+            entity, newEyePos, portal.transformPoint(lastTickEyePos), 1
+        );
+        CrossPortalProjectile.onCrossed(entity, portal);
         transformCloak(entity, portal);
         PresenceFootstepsInterface.invoker.onEntityCrossed(entity, portal, eyePos);
         

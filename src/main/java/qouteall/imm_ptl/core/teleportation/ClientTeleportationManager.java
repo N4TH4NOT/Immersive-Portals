@@ -491,6 +491,31 @@ public class ClientTeleportationManager {
         Validate.isTrue(!PacketRedirectionClient.getIsProcessingRedirectedMessage());
         
         Entity vehicle = player.getVehicle();
+        // the seat depends on the passengers
+        Vec3 vehicleOffset = vehicle == null ? Vec3.ZERO : McHelper.getVehicleOffsetFromPassenger(vehicle, player);
+        isMovingWithVehicle = true;
+        try {
+            changePlayerDimension(player, vehicle, vehicleOffset, fromWorld, toWorld, newEyePos);
+        }
+        finally {
+            isMovingWithVehicle = false;
+        }
+    }
+    
+    /**
+     * The player dismounts and mounts again when going to another dimension with the vehicle.
+     * The player should not notice it.
+     */
+    public static boolean isMovingWithVehicle() {
+        return isMovingWithVehicle;
+    }
+    
+    private static boolean isMovingWithVehicle = false;
+    
+    private static void changePlayerDimension(
+        LocalPlayer player, @Nullable Entity vehicle, Vec3 vehicleOffset,
+        ClientLevel fromWorld, ClientLevel toWorld, Vec3 newEyePos
+    ) {
         player.unRide();
         
         ResourceKey<Level> toDimension = toWorld.dimension();
@@ -526,16 +551,15 @@ public class ClientTeleportationManager {
         }
         
         if (vehicle != null) {
-            Vec3 offset = McHelper.getVehicleOffsetFromPassenger(vehicle, player);
-            Vec3 vehiclePos = player.position().add(offset);
+            Vec3 vehiclePos = player.position().add(vehicleOffset);
             moveClientEntityAcrossDimension(
                 vehicle, toWorld,
                 vehiclePos
             );
             McHelper.setPosAndLastTickPos(
                 vehicle,
-                player.position().add(offset),
-                McHelper.lastTickPosOf(player).add(offset)
+                vehiclePos,
+                McHelper.lastTickPosOf(player).add(vehicleOffset)
             );
             player.startRiding(vehicle, true, false);
         }

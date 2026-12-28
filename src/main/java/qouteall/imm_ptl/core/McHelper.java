@@ -300,9 +300,9 @@ public class McHelper {
      * TODO fix for non-default gravity
      */
     public static Vec3 getVehicleOffsetFromPassenger(Entity vehicle, Entity passenger) {
-        Vec3 vehicleAttachmentPoint = passenger.getVehicleAttachmentPoint(vehicle);
+        Vec3 seatOffset = vehicle.getPassengerRidingPosition(passenger).subtract(vehicle.position());
         
-        return vehicleAttachmentPoint;
+        return passenger.getVehicleAttachmentPoint(vehicle).subtract(seatOffset);
     }
     
     public static void adjustVehicle(Entity entity) {

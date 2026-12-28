@@ -3,8 +3,13 @@ package qouteall.imm_ptl.core.teleportation;
 import net.minecraft.core.PositionAndRotation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.InterpolationHandler;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.projectile.ShulkerBullet;
+import net.minecraft.world.entity.projectile.hurtingprojectile.AbstractHurtingProjectile;
 import net.minecraft.world.phys.Vec3;
 import qouteall.imm_ptl.core.ducks.IETransformableInterpolation;
 import qouteall.imm_ptl.core.mixin.common.teleportation.IELivingEntity_Accessor;
@@ -42,13 +47,27 @@ public class EntityPortalTransformation {
         return (float) Mth.wrapDegrees(newYaw - yaw);
     }
     
+    /** @param yaw the value of the entity. For some projectiles the yaw has the opposite direction. */
+    public static float getYawChange(Entity entity, Portal portal, float yaw) {
+        return isYawInverted(entity) ? -getYawChange(portal, -yaw) : getYawChange(portal, yaw);
+    }
+    
+    /**
+     * {@link Projectile#updateRotation()}
+     * {@link ProjectileUtil#rotateTowardsMovement(Entity, float)}
+     */
+    private static boolean isYawInverted(Entity entity) {
+        return entity instanceof Projectile &&
+            !(entity instanceof AbstractHurtingProjectile) && !(entity instanceof ShulkerBullet);
+    }
+    
     public static boolean isUpDirectionKept(Portal portal) {
         return portal.getRotation() == null ||
             portal.transformLocalVecNonScale(new Vec3(0, 1, 0)).y > 0.9999;
     }
     
     public static void rotateYaw(Entity entity, Portal portal) {
-        addYaw(entity, getYawChange(portal, entity.getYRot()));
+        addYaw(entity, getYawChange(entity, portal, entity.getYRot()));
     }
     
     /**
@@ -88,10 +107,15 @@ public class EntityPortalTransformation {
         if (entity.getInterpolation() instanceof IETransformableInterpolation interpolation) {
             interpolation.ip_transform(positionAndRotation -> positionAndRotation.set(
                 portal.transformPoint(positionAndRotation.position().add(eyeOffset)).subtract(eyeOffset),
-                positionAndRotation.yRot() + getYawChange(portal, positionAndRotation.yRot()),
+                positionAndRotation.yRot() + getYawChange(entity, portal, positionAndRotation.yRot()),
                 positionAndRotation.xRot()
             ));
         }
+    }
+    
+    /** The client calculates the movement of some entities, for example arrows and items. */
+    public static boolean isSimulatedByClient(Entity entity) {
+        return entity.getInterpolation() == InterpolationHandler.NO_OP;
     }
     
     /**
