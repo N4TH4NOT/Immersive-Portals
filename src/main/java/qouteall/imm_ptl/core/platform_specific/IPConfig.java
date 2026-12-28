@@ -67,6 +67,8 @@ public class IPConfig implements ConfigData {
     @ConfigEntry.Gui.Excluded
     public boolean enableCrossPortalView = true;
     @ConfigEntry.Gui.Excluded
+    public boolean enableLightThroughPortals = true;
+    @ConfigEntry.Gui.Excluded
     public int portalRenderLimit = 200;
     @ConfigEntry.Gui.Excluded
     public boolean doCheckGlError = false;
@@ -185,6 +187,7 @@ public class IPConfig implements ConfigData {
         IPGlobal.easeCommandStickPermission = easeCommandStickPermission;
         IPGlobal.enableDatapackPortalGen = enableDatapackPortalGen;
         IPGlobal.enableCrossPortalView = enableCrossPortalView;
+        IPGlobal.enableLightThroughPortals = enableLightThroughPortals;
         IPGlobal.enableClippingMechanism = enableClippingMechanism;
         IPGlobal.lightVanillaNetherPortalWhenCrouching = lightVanillaNetherPortalWhenCrouching;
         IPGlobal.enableNetherPortalEffect = enableNetherPortalEffect;

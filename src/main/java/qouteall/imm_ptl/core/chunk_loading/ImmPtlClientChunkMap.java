@@ -18,6 +18,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.apache.commons.lang3.Validate;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import qouteall.imm_ptl.core.render.lighting.PortalLighting;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.McHelper;
@@ -287,6 +288,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     public void onLightUpdate(LightLayer lightType, SectionPos chunkSectionPos) {
         ClientWorldLoader.getWorldExtractor(level.dimension())
             .setSectionDirty(chunkSectionPos.x(), chunkSectionPos.y(), chunkSectionPos.z());
+        PortalLighting.onSectionChanged(level, chunkSectionPos.x(), chunkSectionPos.y(), chunkSectionPos.z());
     }
     
 }

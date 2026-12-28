@@ -79,8 +79,12 @@ public class CrossPortalViewRendering {
                 Vec3 segmentEnd = portalHit == null ? end : portalHit.getSecond().hitPos();
                 
                 if (checkBlocks) {
+                    // the surface of a block behind the portal can be exactly on the portal
+                    Vec3 blockCheckEnd = portalHit == null ? segmentEnd : segmentEnd.lerp(
+                        pos, Math.min(1, 0.0001 / Math.max(0.0001, segmentEnd.distanceTo(pos)))
+                    );
                     BlockHitResult blockHit = level.clip(new ClipContext(
-                        pos, segmentEnd, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity
+                        pos, blockCheckEnd, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity
                     ));
                     if (blockHit.getType() == HitResult.Type.BLOCK) {
                         double ratio = blockHit.getLocation().distanceTo(pos) / length;
