@@ -40,7 +40,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
                 buildFrame(helper, new BlockPos(x, GROUND - 1, -4), 2, 3, Blocks.OBSIDIAN);
                 helper.movePlayer(x + 0.5, GROUND, 0.5, 180, 22);
                 helper.command("item replace entity @p weapon.mainhand with minecraft:flint_and_steel");
-                context.waitTicks(20);
+                helper.waitForRendering();
                 context.getInput().pressKey(options -> options.keyUse);
                 helper.server.waitFor(server -> !getEntities(server, Level.OVERWORLD, LoadingIndicatorEntity.class).isEmpty());
                 context.waitTicks(3);
@@ -77,7 +77,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
                 );
                 helper.command("execute in minecraft:overworld run tp @a %s %s 0.5 180 0".formatted(x + 0.5, GROUND));
                 helper.command("item replace entity @p weapon.mainhand with minecraft:flint_and_steel");
-                context.waitTicks(20);
+                helper.waitForRendering();
                 context.getInput().pressKey(options -> options.keyUse);
                 helper.server.waitFor(server -> getEntities(server, Level.OVERWORLD, BreakableMirror.class).size() == 1);
                 helper.waitForRendering();
@@ -102,7 +102,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
                 });
                 helper.command("execute in minecraft:overworld run tp @a %s %s 0.5 180 30".formatted(x + 0.5, GROUND));
                 helper.command("item replace entity @p weapon.mainhand with minecraft:ender_eye");
-                context.waitTicks(20);
+                helper.waitForRendering();
                 helper.screenshot("end_portal_incomplete");
                 context.getInput().pressKey(options -> options.keyUse);
                 helper.server.waitFor(server -> getEntities(server, Level.OVERWORLD, EndPortalEntity.class).size() == 1);
@@ -148,7 +148,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
                 });
                 helper.command("execute in minecraft:overworld run tp @a %s %s -1.5 180 45".formatted(x + 0.5, GROUND));
                 helper.command("item replace entity @p weapon.mainhand with minecraft:quartz");
-                context.waitTicks(20);
+                helper.waitForRendering();
                 helper.screenshot("custom_pool_water");
                 context.getInput().pressKey(options -> options.keyDrop);
                 waitForPortals(helper, Level.OVERWORLD, 1);
@@ -162,7 +162,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
             helper.scene("custom_converted", x -> {
                 buildFrame(helper, new BlockPos(x, GROUND - 1, -4), 2, 3, Blocks.OBSIDIAN);
                 helper.command("execute in minecraft:overworld run tp @a %s %s 0.5 180 0".formatted(x + 0.5, GROUND));
-                context.waitTicks(20);
+                helper.waitForRendering();
                 helper.onServer(server ->
                     fill(server.overworld(), new BlockPos(x, GROUND, -4), new BlockPos(x + 1, GROUND + 2, -4), Blocks.NETHER_PORTAL)
                 );
@@ -199,7 +199,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
                 });
                 helper.command("execute in minecraft:overworld run tp @a %s %s -2.4 180 45".formatted(x + 1.0, GROUND));
                 helper.command("item replace entity @p weapon.mainhand with minecraft:diamond");
-                context.waitTicks(20);
+                helper.waitForRendering();
                 helper.screenshot("example_pool_water");
                 context.getInput().pressKey(options -> options.keyDrop);
                 waitForPortals(helper, Level.OVERWORLD, 1);
@@ -233,7 +233,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
     private static void useStick(ClientGameTestContext context, SceneHelper helper, int x) {
         helper.command("execute in minecraft:overworld run tp @a %s %s 0.5 180 22".formatted(x + 0.5, GROUND));
         helper.command("item replace entity @p weapon.mainhand with minecraft:stick");
-        context.waitTicks(20);
+        helper.waitForRendering();
         context.getInput().pressKey(options -> options.keyUse);
         context.waitTicks(5);
         helper.command("item replace entity @p weapon.mainhand with minecraft:air");
@@ -241,7 +241,7 @@ public class PortalGenerationTest implements FabricClientGameTest {
     
     private static void waitForPortals(SceneHelper helper, ResourceKey<Level> dimension, int count) {
         try {
-            helper.server.waitFor(server -> getEntities(server, dimension, BreakablePortalEntity.class).size() == count, 400);
+            helper.server.waitFor(server -> getEntities(server, dimension, BreakablePortalEntity.class).size() == count, 1200);
         }
         catch (AssertionError e) {
             List<String> portals = helper.server.computeOnServer(

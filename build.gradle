@@ -54,6 +54,8 @@ loom.runs.named('clientGameTest') {
     }
     if (project.hasProperty('graphicsBackend')) {
         programArgs '--graphicsBackend', project.property('graphicsBackend')
+        // fail if the game uses another one
+        property 'immptl.test.backend', project.property('graphicsBackend')
     }
     if (project.hasProperty('allowSoftwareVulkan')) {
         // Minecraft does not use Vulkan drivers that run on the CPU by default

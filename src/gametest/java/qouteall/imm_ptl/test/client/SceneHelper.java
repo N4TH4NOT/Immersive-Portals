@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.test.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
@@ -97,9 +98,19 @@ public class SceneHelper implements AutoCloseable {
                 context.worldBuilder().adjustSettings(settings -> settings.setAllowCommands(true)).create()
             );
         }
+        checkGraphicsBackend();
         command("time set noon");
         command("gamerule send_command_feedback false");
         command("gamemode creative @a");
+    }
+    
+    /** Minecraft uses another graphics backend when the requested one is not available. */
+    private void checkGraphicsBackend() {
+        String expected = System.getProperty("immptl.test.backend");
+        String actual = context.computeOnClient(client -> RenderSystem.getDevice().getDeviceInfo().backendName());
+        if (expected != null && !expected.equalsIgnoreCase(actual)) {
+            throw new AssertionError("Expected the graphics backend %s but %s is used".formatted(expected, actual));
+        }
     }
     
     private void setSingleplayer(TestSingleplayerContext newSingleplayer) {
@@ -244,8 +255,10 @@ public class SceneHelper implements AutoCloseable {
      * The wall behind the portal must always be in the center of the image.
      */
     public void walkThroughPortal(String name, double wallHue) {
+        int startTime = context.computeOnClient(client -> client.player.tickCount);
         context.getInput().holdKey(options -> options.keyUp);
-        for (int i = 0; i < 20; i++) {
+        // The number of ticks that a screenshot takes depends on the speed of the machine.
+        for (int i = 0; context.computeOnClient(client -> client.player.tickCount) < startTime + 40; i++) {
             context.waitTick();
             checkHue(screenshot("walk_%s_%s".formatted(name, i)), 0.5, 0.45, wallHue, "the wall behind the portal");
         }

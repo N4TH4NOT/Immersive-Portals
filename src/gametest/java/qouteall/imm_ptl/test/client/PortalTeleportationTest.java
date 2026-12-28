@@ -64,8 +64,10 @@ public class PortalTeleportationTest implements FabricClientGameTest {
                 helper.expectPlayer(Level.NETHER, x + 0.5, 100, 1);
                 
                 // go back
-                context.getInput().holdKeyFor(options -> options.keyDown, 40);
-                context.waitTicks(5);
+                context.getInput().holdKey(options -> options.keyDown);
+                context.waitFor(client -> client.player.getZ() > -1.5, 100);
+                context.getInput().releaseKey(options -> options.keyDown);
+                context.waitTicks(10);
                 checkHue(helper.screenshot("walk_nether_returned"), 0.5, 0.45, 90, "the wall in the Nether");
                 helper.expectPlayer(Level.OVERWORLD, x + 0.5, GROUND, 1);
             });

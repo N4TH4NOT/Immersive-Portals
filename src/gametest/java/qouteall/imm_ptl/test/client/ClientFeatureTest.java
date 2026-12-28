@@ -38,6 +38,8 @@ public class ClientFeatureTest implements FabricClientGameTest {
                 helper.playerCommand("portal debug gui_portal minecraft:the_end %s 100 0".formatted(centerX));
                 context.waitForScreen(ExampleGuiPortalRendering.GuiPortalScreen.class);
                 helper.waitForRendering();
+                // the camera rotates, so new chunk sections become visible all the time
+                context.waitTicks(100);
                 for (int i = 0; i < 3; i++) {
                     BufferedImage image = helper.screenshot("gui_portal_" + i);
                     checkHue(image, 0.3, 0.7, 40, "the glowstone inside the screen");
