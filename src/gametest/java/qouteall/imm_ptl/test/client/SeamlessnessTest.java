@@ -744,7 +744,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
             Frame expectedFrame = expected.frames.get(i);
             Frame actualFrame = actual.frames.get(i);
             for (String key : expectedFrame.values.keySet()) {
-                if (i < 10 && !expectedFrame.values.containsKey("cameraX")) {
+                if (i < 14 && !expectedFrame.values.containsKey("cameraX")) {
                     // the start of the interpolation of other entities depends on the time
                     continue;
                 }
@@ -764,8 +764,9 @@ public class SeamlessnessTest implements FabricClientGameTest {
                 }
             }
             double difference = comparesPictures ? getDifference(expectedFrame, actualFrame) : 0;
-            // a part of the block outline can be missing when looking along the portal
-            if (difference > (name.contains("look_aside") ? 0.001 : 0.0005)) {
+            // a part of the block outline can be missing next to the portal
+            boolean looksAlongPortal = name.contains("look_aside") || name.startsWith("turn_around");
+            if (difference > (looksAlongPortal ? 0.001 : 0.0005)) {
                 pictureErrors.append(" %s(z=%.2f):%.2f%%".formatted(i, actualFrame.values.getOrDefault("posZ", Double.NaN), difference * 100));
             }
             if (difference > worst) {

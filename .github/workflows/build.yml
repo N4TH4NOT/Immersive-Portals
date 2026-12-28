@@ -41,8 +41,8 @@ jobs:
         run: >
           xvfb-run -a -s '-screen 0 1280x1024x24' sh ./gradlew runClientGameTest
           -PgraphicsBackend=vulkan -PallowSoftwareVulkan
-          '-PtestFilter=PortalRenderingTest|PortalTeleportationTest|PortalInteractionTest|DedicatedServerTest'
-          '-PtestScenes=^(nether|recursive|mirror|scaled|translucent|entities|walk_nether|walk_scaled|fall_loop)$'
+          '-PtestFilter=PortalRenderingTest|PortalTeleportationTest|PortalInteractionTest|DedicatedServerTest|SeamlessnessTest|StructureTest'
+          '-PtestScenes=^(nether|recursive|mirror|scaled|translucent|entities|walk_nether|walk_scaled|fall_loop|sneak_in_wall|folded_house_0)$'
       - name: Client tests on OpenGL
         run: >
           xvfb-run -a -s '-screen 0 1280x1024x24' sh ./gradlew runClientGameTest

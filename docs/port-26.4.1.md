@@ -103,10 +103,11 @@ The tests were run on Linux with an AMD Radeon RX 7900 XTX (Mesa RADV):
 
 | Configuration | Vulkan | OpenGL |
 | --- | --- | --- |
-| Without other mods | all client tests | `PortalRenderingTest` |
+| Without other mods | all client tests | `PortalRenderingTest`, a part of `SeamlessnessTest` |
 | Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens | `PortalRenderingTest` |
 | Iris without shader pack | `PortalRenderingTest` | not tested |
 | Iris with Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | a part of `PortalRenderingTest` |
+| Presence Footsteps and Sound Physics Remastered | `CrossPortalSoundTest`, a part of `SeamlessnessTest` | not tested |
 | Gravity Changer | `GravityChangerTest`, `PortalTeleportationTest` | not tested |
 
 Gravity Changer was also tested alone. It gives the same positions, collisions and camera with and without Immersive Portals, in all 6 directions.
