@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import qouteall.imm_ptl.core.ducks.IEPortalParticle;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
 
 @Mixin(QuadParticleGroup.class)
@@ -43,6 +44,8 @@ public class MixinQuadParticleGroup {
         SingleQuadParticle instance, QuadParticleRenderState particleTypeRenderState,
         Camera camera, float partialTickTime
     ) {
-        return RenderStates.shouldRenderParticle(instance);
+        // the particles that touch a portal are drawn separately
+        return ((IEPortalParticle) instance).ip_getTouchedPortals().isEmpty() &&
+            RenderStates.shouldRenderParticle(instance);
     }
 }

@@ -4,7 +4,6 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.event.Event;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -24,7 +23,6 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
-import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -36,8 +34,8 @@ import qouteall.imm_ptl.core.ducks.IEClientWorld;
 import qouteall.imm_ptl.core.ducks.IEWorld;
 import qouteall.imm_ptl.core.mixin.client.accessor.IEClientLevelData;
 import qouteall.imm_ptl.core.mixin.client.accessor.IEClientLevel_Accessor;
-import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.context_management.DimensionRenderHelper;
+import qouteall.imm_ptl.core.render.particle.PortalParticles;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.q_misc_util.Helper;
 import qouteall.q_misc_util.my_util.CountDownInt;
@@ -48,7 +46,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 @SuppressWarnings("resource")
 @Environment(EnvType.CLIENT)
@@ -127,6 +124,9 @@ public class ClientWorldLoader {
                     tickRemoteWorld(world);
                 }
             });
+            if (!CLIENT.isPaused()) {
+                PortalParticles.tickAmbientParticles();
+            }
             isClientRemoteTicking = false;
         }
         
@@ -158,17 +158,11 @@ public class ClientWorldLoader {
     }
     
     private static void tickRemoteWorld(ClientLevel newWorld) {
-        List<Portal> nearbyPortals = CHelper.getClientNearbyPortals(10).collect(Collectors.toList());
-        
         withSwitchedWorld(newWorld, () -> {
             try {
                 newWorld.tickEntities();
                 newWorld.tickBlockEntities();
                 newWorld.tick(() -> true);
-                
-                if (!CLIENT.isPaused()) {
-                    tickRemoteWorldRandomTicksClient(newWorld, nearbyPortals);
-                }
                 
                 newWorld.update(); // it updates the light
             }
@@ -178,38 +172,6 @@ public class ClientWorldLoader {
                 }
             }
         });
-    }
-    
-    // show nether particles through portal
-    // TODO optimize it in future version?
-    private static void tickRemoteWorldRandomTicksClient(
-        ClientLevel newWorld, List<Portal> nearbyPortals
-    ) {
-        nearbyPortals.stream().filter(
-            portal -> portal.getDestDim() == newWorld.dimension()
-        ).findFirst().ifPresent(portal -> {
-            assert CLIENT.player != null;
-            Vec3 playerPos = CLIENT.player.position();
-            Vec3 center = portal.transformPoint(playerPos);
-            
-            Camera camera = CLIENT.gameRenderer.mainCamera();
-            Vec3 oldCameraPos = camera.position();
-            
-            camera.setPosition(center);
-            
-            if (newWorld.getGameTime() % 2 == 0) {
-                // it costs some CPU time
-                newWorld.animateTick(
-                    (int) center.x, (int) center.y, (int) center.z
-                );
-            }
-            
-            CLIENT.particleEngine.tick();
-            
-            camera.setPosition(oldCameraPos);
-        });
-        
-        
     }
     
     public static void cleanUp() {

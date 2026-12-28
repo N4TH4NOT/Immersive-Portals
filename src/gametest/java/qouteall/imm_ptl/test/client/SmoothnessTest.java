@@ -10,6 +10,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -28,8 +29,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
+import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
+import qouteall.imm_ptl.core.render.particle.PortalParticles;
 import qouteall.q_misc_util.my_util.DQuaternion;
 
 import java.io.ByteArrayOutputStream;
@@ -135,6 +138,13 @@ public class SmoothnessTest implements FabricClientGameTest {
                     "thrown_item", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 3.5), 165, 45,
                     (tick, input, x) -> helper.onServer(server -> throwItem(server, tick, x))
                 );
+                compare(
+                    "particles", destination, CameraType.THIRD_PERSON_BACK, START, 180, 110,
+                    (tick, input, x) -> {
+                        runBackAndForth(tick, input, 110);
+                        helper.context.runOnClient(client -> addParticles(client, tick, x));
+                    }
+                );
                 // the light sources are only on one side
                 compare(
                     "dark_run_back_and_forth", destination, CameraType.THIRD_PERSON_BACK, START, 180, 40,
@@ -205,6 +215,32 @@ public class SmoothnessTest implements FabricClientGameTest {
             item.setDeltaMovement(0, 0.1, -0.2);
             server.overworld().addFreshEntity(item);
         }
+    }
+    
+    /**
+     * A cloud of particles around the portal and particles that fall while going through it.
+     * They are emitted in front of the portal.
+     */
+    private static void addParticles(Minecraft client, int tick, int x) {
+        if (tick < 0) {
+            client.particleEngine.clearParticles();
+            return;
+        }
+        ClientLevel level = ClientWorldLoader.getWorld(Level.OVERWORLD);
+        Vec3 source = new Vec3(x + 0.5, GROUND + 1, 1);
+        PortalParticles.withSource(level, source, () -> {
+            if (tick == 0) {
+                for (int i = 0; i < 60; i++) {
+                    Vec3 offset = new Vec3(i % 6 * 0.5 - 1.25, i % 5 * 0.3 - 0.7, -1 - 1 + i / 30.0);
+                    client.particleEngine.add(TestParticle.floating(level, source.add(offset), i % 3 == 0));
+                }
+            }
+            if (tick % 3 == 0 && tick < 100) {
+                Vec3 offset = new Vec3(tick * 0.37 % 3 - 1.5, 0.5, tick * 0.13 % 0.8 - 0.6);
+                Vec3 velocity = new Vec3(tick * 0.17 % 0.2 - 0.1, 0.05, -0.1 - tick * 0.11 % 0.3);
+                client.particleEngine.add(TestParticle.falling(level, source.add(offset), velocity));
+            }
+        });
     }
     
     /** It runs through the portal and back several times. */

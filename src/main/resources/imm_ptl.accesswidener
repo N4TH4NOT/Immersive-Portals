@@ -159,3 +159,6 @@ accessible field net/minecraft/world/level/levelgen/NoiseColumn surfaceGradientZ
 # drawing framebuffer in gui
 accessible method net/minecraft/client/gui/GuiGraphicsExtractor innerBlit (Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIIIFFFFI)V
 accessible method net/minecraft/client/gui/GuiGraphicsExtractor innerBlit (Lnet/minecraft/client/gui/GuiPipeline;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuSampler;IIIIFFFFI)V
+
+accessible field net/minecraft/client/particle/SingleQuadParticle quadSize F
+accessible field net/minecraft/client/particle/ParticleGroup particles Ljava/util/Queue;

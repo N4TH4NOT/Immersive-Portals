@@ -176,7 +176,7 @@ public class RenderStates {
         if (PortalRendering.isRendering()) {
             Portal renderingPortal = PortalRendering.getRenderingPortal();
             Vec3 particlePos = particle.getBoundingBox().getCenter();
-            return renderingPortal.isOnDestinationSide(particlePos, 0.5);
+            return renderingPortal.isOnDestinationSide(particlePos, 0);
         }
         return true;
     }

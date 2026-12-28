@@ -290,7 +290,7 @@ public class PortalCollisionHandler {
     }
     
     @Nullable
-    private static VoxelShape processThisSideCollisionShape(
+    public static VoxelShape processThisSideCollisionShape(
         VoxelShape originalShape, List<Portal> portalCollisions
     ) {
         VoxelShape shape = originalShape;
