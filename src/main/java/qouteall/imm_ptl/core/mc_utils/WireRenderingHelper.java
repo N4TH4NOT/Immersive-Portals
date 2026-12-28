@@ -6,9 +6,9 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.util.Mth;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -30,6 +30,97 @@ import java.util.function.IntSupplier;
 
 @Environment(EnvType.CLIENT)
 public class WireRenderingHelper {
+    
+    private static final float LINE_STRIP_WIDTH = 1.0f;
+    
+    /**
+     * The game no longer has the line strip render type.
+     * This allows drawing line strips using a vertex consumer that accepts separate lines.
+     * Firstly use it once for the vertices of a line strip, then use the same line vertex consumer for another thing.
+     */
+    public static VertexConsumer lineStripToLines(VertexConsumer lineVertexConsumer) {
+        return new LineStripVertexConsumer(lineVertexConsumer);
+    }
+    
+    private static class LineStripVertexConsumer implements VertexConsumer {
+        private final VertexConsumer lineVertexConsumer;
+        
+        private boolean hasLastVertex = false;
+        private final Vector3f lastPos = new Vector3f();
+        private int lastColor;
+        
+        private final Vector3f currentPos = new Vector3f();
+        
+        private LineStripVertexConsumer(VertexConsumer lineVertexConsumer) {
+            this.lineVertexConsumer = lineVertexConsumer;
+        }
+        
+        @Override
+        public VertexConsumer addVertex(float x, float y, float z) {
+            currentPos.set(x, y, z);
+            return this;
+        }
+        
+        // the color is always set exactly once after adding the vertex
+        @Override
+        public VertexConsumer setColor(int color) {
+            // the vertices with alpha 0 are used for "jumping" without leaving visible line
+            boolean isVisible = ARGB.alpha(color) != 0 && hasLastVertex && ARGB.alpha(lastColor) != 0;
+            Vector3f normal = currentPos.sub(lastPos, new Vector3f());
+            
+            if (isVisible && normal.lengthSquared() > 0) {
+                normal.normalize();
+                lineVertexConsumer.addVertex(lastPos.x(), lastPos.y(), lastPos.z())
+                    .setColor(lastColor)
+                    .setNormal(normal.x(), normal.y(), normal.z())
+                    .setLineWidth(LINE_STRIP_WIDTH);
+                lineVertexConsumer.addVertex(currentPos.x(), currentPos.y(), currentPos.z())
+                    .setColor(color)
+                    .setNormal(normal.x(), normal.y(), normal.z())
+                    .setLineWidth(LINE_STRIP_WIDTH);
+            }
+            
+            hasLastVertex = true;
+            lastPos.set(currentPos);
+            lastColor = color;
+            return this;
+        }
+        
+        @Override
+        public VertexConsumer setColor(int r, int g, int b, int a) {
+            return setColor(ARGB.color(a, r, g, b));
+        }
+        
+        @Override
+        public VertexConsumer setUv(float u, float v) {
+            return this;
+        }
+        
+        @Override
+        public VertexConsumer setUv1(int u, int v) {
+            return this;
+        }
+        
+        @Override
+        public VertexConsumer setUv2(int u, int v) {
+            return this;
+        }
+        
+        @Override
+        public VertexConsumer setUv3(float u, float v) {
+            return this;
+        }
+        
+        @Override
+        public VertexConsumer setNormal(float x, float y, float z) {
+            return this;
+        }
+        
+        @Override
+        public VertexConsumer setLineWidth(float width) {
+            return this;
+        }
+    }
     
     public static void renderSmallCubeFrame(
         VertexConsumer vertexConsumer, Vec3 cameraPos, Vec3 boxCenter,
@@ -53,24 +144,16 @@ public class WireRenderingHelper {
         
         double periodLen = 100;
         
-        matrixStack.mulPose(rotation.toMcQuaternion());
+        matrixStack.rotate(rotation.toMcQuaternion());
+        
         Matrix4f matrix = matrixStack.last().pose();
-        
-        float alpha = ((color >> 24) & 0xff) / 255f;
-        float red = ((color >> 16) & 0xff) / 255f;
-        float green = ((color >> 8) & 0xff) / 255f;
-        float blue = (color & 0xff) / 255f;
-        
-        LevelRenderer.renderLineBox(
-            matrixStack,
-            vertexConsumer,
-            -boxSize / 2,
-            -boxSize / 2,
-            -boxSize / 2,
-            boxSize / 2,
-            boxSize / 2,
-            boxSize / 2,
-            red, green, blue, alpha
+        Matrix3f normalMatrix = matrixStack.last().normal();
+        double halfSize = boxSize / 2;
+        Shapes.box(-halfSize, -halfSize, -halfSize, halfSize, halfSize, halfSize).forAllEdges(
+            (x1, y1, z1, x2, y2, z2) -> putLine(
+                vertexConsumer, color, matrix, normalMatrix,
+                new Vec3(x1, y1, z1), new Vec3(x2, y2, z2)
+            )
         );
         matrixStack.popPose();
     }
@@ -139,7 +222,7 @@ public class WireRenderingHelper {
             planeCenter.z - cameraPos.z
         );
         
-        matrixStack.mulPose(
+        matrixStack.rotate(
             DQuaternion.rotationByDegrees(normal, CHelper.getSmoothCycles(211) * 360)
                 .toMcQuaternion()
         );
@@ -225,7 +308,7 @@ public class WireRenderingHelper {
         
         Matrix4f matrix = matrixStack.last().pose();
         
-        int vertexNum = Mth.clamp((int) Math.round(circleRadius * 40), 40, 400);
+        int vertexNum = Math.clamp((int) Math.round(circleRadius * 40), 40, 400);
         
         for (int i = 0; i < vertexNum; i++) {
             double angle = i * 2 * Math.PI / vertexNum;
@@ -331,7 +414,7 @@ public class WireRenderingHelper {
             center.z - cameraPos.z
         );
         
-        matrixStack.mulPose(rotation.toMcQuaternion());
+        matrixStack.rotate(rotation.toMcQuaternion());
         
         matrixStack.scale((float) scale, (float) scale, (float) scale);
         
@@ -358,18 +441,24 @@ public class WireRenderingHelper {
         
         normalTemp.set(normal.x(), normal.y(), normal.z());
         normalMatrix.transform(normalTemp);
+        if (normalTemp.lengthSquared() > 0) {
+            // the components are clamped into [-1, 1] in the vertex buffer
+            normalTemp.normalize();
+        }
+        
+        float lineWidth = Minecraft.getInstance().getWindow().getAppropriateLineWidth();
         
         vertexConsumer
             .addVertex(matrix, (float) (lineStart.x), (float) (lineStart.y), (float) (lineStart.z))
             .setColor(color)
             .setNormal(normalTemp.x(), normalTemp.y(), normalTemp.z())
-            ;
+            .setLineWidth(lineWidth);
         
         vertexConsumer
             .addVertex(matrix, (float) (lineEnd.x), (float) (lineEnd.y), (float) (lineEnd.z))
             .setColor(color)
             .setNormal(normalTemp.x(), normalTemp.y(), normalTemp.z())
-            ;
+            .setLineWidth(lineWidth);
     }
     
     private static void putLineToLineStrip(
@@ -539,7 +628,7 @@ public class WireRenderingHelper {
             sphere.center().z - cameraPos.z
         );
         
-        matrixStack.mulPose(sphereOrientation.toMcQuaternion());
+        matrixStack.rotate(sphereOrientation.toMcQuaternion());
         matrixStack.scale((float) sphere.radius(), (float) sphere.radius(), (float) sphere.radius());
         
         Matrix4f matrix = matrixStack.last().pose();
@@ -547,7 +636,7 @@ public class WireRenderingHelper {
         int meridianCount = 30;
         int parallelCount = 15;
         
-        int vertexNum = Mth.clamp((int) Math.round(sphere.radius() * 40), 20, 400);
+        int vertexNum = Math.clamp((int) Math.round(sphere.radius() * 40), 20, 400);
         
         int transparentColor = color & 0x00ffffff;
         

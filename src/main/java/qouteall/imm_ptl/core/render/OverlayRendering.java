@@ -1,30 +1,30 @@
 package qouteall.imm_ptl.core.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
-import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.core.BlockPos;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumInterface;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.nether_portal.BlockPortalShape;
 import qouteall.imm_ptl.core.portal.nether_portal.BreakablePortalEntity;
-import qouteall.imm_ptl.core.render.context_management.PortalRendering;
-import qouteall.imm_ptl.core.render.context_management.RenderStates;
+import qouteall.q_misc_util.my_util.DQuaternion;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,125 +45,137 @@ public class OverlayRendering {
     
     private static boolean shaderOverlayWarned = false;
     
-    public static void onRenderPortalEntity(
-        Portal portal,
-        PoseStack matrixStack,
-        MultiBufferSource vertexConsumerProvider
-    ) {
+    public record OverlayRenderState(
+        List<BakedQuad> quads,
+        List<Vec3> blockOffsets,
+        @Nullable DQuaternion rotation,
+        float opacity
+    ) {}
+    
+    public static @Nullable OverlayRenderState extractOverlay(Portal portal) {
         if (IrisInterface.invoker.isShaders()) {
             if (!shaderOverlayWarned) {
                 shaderOverlayWarned = true;
                 CHelper.printChat("[Immersive Portals] Portal overlay cannot be rendered with shaders");
             }
             
-            return;
+            return null;
         }
         
-        if (portal instanceof BreakablePortalEntity) {
-            renderBreakablePortalOverlay(
-                ((BreakablePortalEntity) portal),
-                RenderStates.getPartialTick(),
-                matrixStack,
-                vertexConsumerProvider
-            );
+        if (portal instanceof BreakablePortalEntity breakablePortalEntity) {
+            return extractBreakablePortalOverlay(breakablePortalEntity);
         }
+        
+        return null;
     }
     
-    public static List<BakedQuad> getQuads(BakedModel model, BlockState blockState, Vec3 portalNormal) {
-        Direction facing = Direction.getNearest(portalNormal.x, portalNormal.y, portalNormal.z);
+    public static List<BakedQuad> getQuads(BlockStateModel model, Vec3 portalNormal) {
+        Direction facing = Direction.getApproximateNearest(portalNormal.x, portalNormal.y, portalNormal.z);
+        
+        random.setSeed(0);
+        
+        List<BlockStateModelPart> parts = new ArrayList<>();
+        model.collectParts(random, parts);
         
         List<BakedQuad> result = new ArrayList<>();
         
-        result.addAll(model.getQuads(blockState, facing, random));
+        for (BlockStateModelPart part : parts) {
+            result.addAll(part.getQuads(facing));
+        }
         
-        result.addAll(model.getQuads(blockState, null, random));
+        for (BlockStateModelPart part : parts) {
+            result.addAll(part.getQuads(null));
+        }
         
         if (result.isEmpty()) {
             for (Direction direction : Direction.values()) {
-                result.addAll(model.getQuads(blockState, direction, random));
+                for (BlockStateModelPart part : parts) {
+                    result.addAll(part.getQuads(direction));
+                }
             }
         }
         
         return result;
     }
     
-    /**
-     * {@link net.minecraft.client.renderer.entity.FallingBlockRenderer}
-     */
-    private static void renderBreakablePortalOverlay(
-        BreakablePortalEntity portal,
-        float partialTick,
-        PoseStack matrixStack,
-        MultiBufferSource vertexConsumerProvider
+    private static @Nullable OverlayRenderState extractBreakablePortalOverlay(
+        BreakablePortalEntity portal
     ) {
-//        if (PortalRendering.isRendering()) {
-//            return;
-//        }
-        
         BreakablePortalEntity.OverlayInfo overlay = portal.getActualOverlay();
         
         if (overlay == null) {
-            return;
+            return null;
         }
         
         BlockState blockState = overlay.blockState();
         
-        Vec3 cameraPos = CHelper.getCurrentCameraPos();
-        
         if (blockState == null) {
-            return;
+            return null;
         }
-        
-        BlockRenderDispatcher blockRenderManager = Minecraft.getInstance().getBlockRenderer();
         
         BlockPortalShape blockPortalShape = portal.blockPortalShape;
         if (blockPortalShape == null) {
-            return;
+            return null;
         }
         
-        matrixStack.pushPose();
+        BlockStateModel model = Minecraft.getInstance().getModelManager()
+            .getBlockStateModelSet().get(blockState);
         
-        Vec3 offset = portal.getNormal().scale(overlay.offset());
+        List<BakedQuad> quads = getQuads(model, portal.getNormal());
         
-        Vec3 pos = portal.position();
+        for (BakedQuad quad : quads) {
+            SodiumInterface.invoker.markSpriteActive(quad.materialInfo().sprite());
+        }
         
-        matrixStack.translate(offset.x, offset.y, offset.z);
+        Vec3 offset = portal.getNormal().scale(overlay.offset()).subtract(portal.position());
         
-        BakedModel model = blockRenderManager.getBlockModel(blockState);
-        RenderType renderLayer = Sheets.translucentCullBlockSheet();
-        VertexConsumer buffer = vertexConsumerProvider.getBuffer(renderLayer);
+        List<Vec3> blockOffsets = blockPortalShape.area.stream()
+            .map(blockPos -> Vec3.atLowerCornerOf(blockPos).add(offset))
+            .toList();
         
-        List<BakedQuad> quads = getQuads(model, blockState, portal.getNormal());
+        return new OverlayRenderState(
+            quads, blockOffsets, overlay.rotation(), (float) overlay.opacity()
+        );
+    }
+    
+    /**
+     * {@link net.minecraft.client.renderer.entity.FallingBlockRenderer}
+     *
+     * @param matrixStack It's relative to the portal entity position.
+     */
+    public static void submitOverlay(
+        OverlayRenderState overlay, PoseStack matrixStack, SubmitNodeCollector submitNodeCollector
+    ) {
+        submitNodeCollector.submitCustomGeometry(
+            matrixStack, Sheets.translucentBlockItemSheet(),
+            (pose, vertexConsumer) -> renderOverlay(overlay, pose, vertexConsumer)
+        );
+    }
+    
+    private static void renderOverlay(
+        OverlayRenderState overlay, PoseStack.Pose pose, VertexConsumer vertexConsumer
+    ) {
+        PoseStack matrixStack = new PoseStack();
+        matrixStack.last().set(pose);
         
-        random.setSeed(0);
+        QuadInstance quadInstance = new QuadInstance();
+        quadInstance.setColor(ARGB.white(overlay.opacity()));
+        quadInstance.setLightCoords(14680304);//packed light value
+        quadInstance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
         
-        for (BlockPos blockPos : blockPortalShape.area) {
+        for (Vec3 blockOffset : overlay.blockOffsets()) {
             matrixStack.pushPose();
-            matrixStack.translate(
-                blockPos.getX() - pos.x, blockPos.getY() - pos.y, blockPos.getZ() - pos.z
-            );
+            matrixStack.translate(blockOffset);
             
             if (overlay.rotation() != null) {
-                matrixStack.mulPose(overlay.rotation().toMcQuaternion());
+                matrixStack.rotate(overlay.rotation().toMcQuaternion());
             }
             
-            for (BakedQuad quad : quads) {
-                SodiumInterface.invoker.markSpriteActive(quad.getSprite());
-                buffer.putBulkData(
-                    matrixStack.last(),
-                    quad,
-                    new float[]{1.0F, 1.0F, 1.0F, 1.0F},
-                    1.0f, 1.0f, 1.0f, (float) overlay.opacity(),
-                    new int[]{14680304, 14680304, 14680304, 14680304},//packed light value
-                    OverlayTexture.NO_OVERLAY,
-                    true
-                );
+            for (BakedQuad quad : overlay.quads()) {
+                vertexConsumer.putBakedQuad(matrixStack.last(), quad, quadInstance);
             }
             
             matrixStack.popPose();
         }
-        
-        matrixStack.popPose();
-        
     }
 }

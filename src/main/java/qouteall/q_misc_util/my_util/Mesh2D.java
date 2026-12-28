@@ -16,8 +16,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.util.Mth;
 import net.minecraft.util.Unit;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
@@ -39,8 +37,8 @@ public class Mesh2D {
         int gridX = (int) Math.round((x * gridCountForOneSide));
         int gridY = (int) Math.round((y * gridCountForOneSide));
         
-        int gridXClamped = Mth.clamp(gridX, -gridCountForOneSide, gridCountForOneSide);
-        int gridYClamped = Mth.clamp(gridY, -gridCountForOneSide, gridCountForOneSide);
+        int gridXClamped = Math.clamp(gridX, -gridCountForOneSide, gridCountForOneSide);
+        int gridYClamped = Math.clamp(gridY, -gridCountForOneSide, gridCountForOneSide);
         
         // NOTE: don't directly convert int to long as it will fill the high bits with 1 for negative numbers
         return ((gridXClamped & 0xFFFFFFFFL) << 32) | (gridYClamped & 0xFFFFFFFFL);
@@ -128,8 +126,8 @@ public class Mesh2D {
         Validate.isTrue(!Double.isNaN(x));
         Validate.isTrue(!Double.isNaN(y));
         
-        x = Mth.clamp(x, -1.0, 1.0);
-        y = Mth.clamp(y, -1.0, 1.0);
+        x = Math.clamp(x, -1.0, 1.0);
+        y = Math.clamp(y, -1.0, 1.0);
         
         long grid = encodeToGrid(x, y);
         int pointIndex = gridToPointIndex.getOrDefault(grid, -1);
@@ -1694,8 +1692,8 @@ public class Mesh2D {
     }
     
     public static @Nullable Mesh2D fromTag(CompoundTag tag) {
-        ListTag pointCoords = tag.getList("pointCoords", Tag.TAG_DOUBLE);
-        ListTag triangles = tag.getList("triangles", Tag.TAG_INT);
+        ListTag pointCoords = tag.getListOrEmpty("pointCoords");
+        ListTag triangles = tag.getListOrEmpty("triangles");
         
         if (pointCoords.isEmpty() || pointCoords.size() % 2 != 0) {
             return null;
@@ -1710,23 +1708,23 @@ public class Mesh2D {
         Mesh2D mesh = new Mesh2D();
         
         for (int i = 0; i < triangles.size() / 3; i++) {
-            int p0Index = triangles.getInt(i * 3);
-            int p1Index = triangles.getInt(i * 3 + 1);
-            int p2Index = triangles.getInt(i * 3 + 2);
+            int p0Index = triangles.getIntOr(i * 3, 0);
+            int p1Index = triangles.getIntOr(i * 3 + 1, 0);
+            int p2Index = triangles.getIntOr(i * 3 + 2, 0);
             
             mesh.addTriangle(
-                pointCoords.getDouble(p0Index * 2),
-                pointCoords.getDouble(p0Index * 2 + 1),
-                pointCoords.getDouble(p1Index * 2),
-                pointCoords.getDouble(p1Index * 2 + 1),
-                pointCoords.getDouble(p2Index * 2),
-                pointCoords.getDouble(p2Index * 2 + 1)
+                pointCoords.getDoubleOr(p0Index * 2, 0),
+                pointCoords.getDoubleOr(p0Index * 2 + 1, 0),
+                pointCoords.getDoubleOr(p1Index * 2, 0),
+                pointCoords.getDoubleOr(p1Index * 2 + 1, 0),
+                pointCoords.getDoubleOr(p2Index * 2, 0),
+                pointCoords.getDoubleOr(p2Index * 2 + 1, 0)
             );
         }
         
         return mesh;
     }
-    
+
     public void debugVisualize() {
         JsonObject jsonObject = toJson();
         

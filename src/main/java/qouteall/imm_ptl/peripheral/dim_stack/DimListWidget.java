@@ -1,12 +1,15 @@
 package qouteall.imm_ptl.peripheral.dim_stack;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSelectionList;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import org.jetbrains.annotations.Nullable;
 import qouteall.q_misc_util.Helper;
+import java.util.ArrayList;
+import java.util.List;
 
 public class DimListWidget extends AbstractSelectionList<DimEntryWidget> {
     
@@ -41,13 +44,46 @@ public class DimListWidget extends AbstractSelectionList<DimEntryWidget> {
         this.draggingCallback = draggingCallback;
     }
     
+    // the list returned by children() cannot be modified
+    
+    public void appendEntry(DimEntryWidget entry) {
+        addEntry(entry);
+    }
+    
+    public void insertEntry(int index, DimEntryWidget entry) {
+        DimEntryWidget selected = getSelected();
+        List<DimEntryWidget> entries = new ArrayList<>(children());
+        entries.add(index, entry);
+        replaceEntries(entries);
+        setSelected(selected);
+    }
+    
+    public void setEntry(int index, DimEntryWidget entry) {
+        List<DimEntryWidget> entries = new ArrayList<>(children());
+        entries.set(index, entry);
+        replaceEntries(entries);
+    }
+    
+    public void removeEntry(int index) {
+        removeEntry(children().get(index));
+    }
+    
+    public void swapEntries(int index1, int index2) {
+        swap(index1, index2);
+    }
+    
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+    public void clearEntries() {
+        super.clearEntries();
+    }
+    
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
         if (type == Type.mainDimensionList && draggingCallback != null) {
             DimEntryWidget selected = getSelected();
         
             if (selected != null) {
-                DimEntryWidget mouseOn = getEntryAtPosition(mouseX, mouseY);
+                DimEntryWidget mouseOn = getEntryAtPosition(event.x(), event.y());
                 if (mouseOn != null) {
                     if (mouseOn != selected) {
                         int selectedIndex = children().indexOf(selected);
@@ -63,7 +99,7 @@ public class DimListWidget extends AbstractSelectionList<DimEntryWidget> {
             }
         }
         
-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+        return super.mouseDragged(event, deltaX, deltaY);
     }
     
     @Override
@@ -78,12 +114,12 @@ public class DimListWidget extends AbstractSelectionList<DimEntryWidget> {
     }
     
     @Override
-    protected int getScrollbarPosition() {
+    protected int scrollBarX() {
         return (width - ROW_WIDTH) / 2 + ROW_WIDTH;
     }
     
     @Override
-    protected void renderListBackground(GuiGraphics guiGraphics) {
+    protected void extractListBackground(GuiGraphicsExtractor guiGraphics) {
         // don't render background
     }
 }

@@ -10,7 +10,7 @@ import org.joml.Quaterniond;
 import qouteall.q_misc_util.my_util.DQuaternion;
 
 public class Mirror extends Portal {
-    public static final EntityType<Mirror> ENTITY_TYPE = Portal.createPortalEntityType(Mirror::new);
+    public static final EntityType<Mirror> ENTITY_TYPE = Portal.createPortalEntityType("immersive_portals:mirror", Mirror::new);
     
     public Mirror(EntityType<?> entityType, Level world) {
         super(entityType, world);

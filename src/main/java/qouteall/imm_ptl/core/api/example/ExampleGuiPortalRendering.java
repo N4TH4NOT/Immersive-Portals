@@ -2,11 +2,13 @@ package qouteall.imm_ptl.core.api.example;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.renderpearl.api.GpuFormat;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -18,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.ClientWorldLoader;
+import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.api.PortalAPI;
 import qouteall.imm_ptl.core.chunk_loading.ChunkLoader;
 import qouteall.imm_ptl.core.chunk_loading.DimensionalChunkPos;
@@ -60,6 +63,36 @@ public class ExampleGuiPortalRendering {
     @Environment(EnvType.CLIENT)
     private static RenderTarget frameBuffer;
     
+    @Environment(EnvType.CLIENT)
+    private static boolean isCleanupRegistered = false;
+    
+    @Environment(EnvType.CLIENT)
+    private static RenderTarget getFrameBuffer() {
+        if (!isCleanupRegistered) {
+            isCleanupRegistered = true;
+            IPCGlobal.CLIENT_CLEANUP_EVENT.register(ExampleGuiPortalRendering::destroyFrameBuffer);
+        }
+        
+        if (frameBuffer == null) {
+            // the framebuffer size doesn't matter here
+            // because it will be automatically resized when rendering
+            frameBuffer = new TextureTarget(
+                "Immersive Portals GUI example", 2, 2,
+                GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT
+            );
+        }
+        
+        return frameBuffer;
+    }
+    
+    @Environment(EnvType.CLIENT)
+    private static void destroyFrameBuffer() {
+        if (frameBuffer != null) {
+            frameBuffer.destroyBuffers();
+            frameBuffer = null;
+        }
+    }
+    
     /**
      * A weak hash map storing ChunkLoader objects for each players
      */
@@ -81,7 +114,7 @@ public class ExampleGuiPortalRendering {
         
         ChunkLoader chunkLoader = new ChunkLoader(
             new DimensionalChunkPos(
-                world.dimension(), new ChunkPos(BlockPos.containing(pos))
+                world.dimension(), ChunkPos.containing(BlockPos.containing(pos))
             ),
             8
         );
@@ -106,13 +139,7 @@ public class ExampleGuiPortalRendering {
             ResourceKey<Level> dimension,
             Vec3 position
         ) {
-            if (frameBuffer == null) {
-                // the framebuffer size doesn't matter here
-                // because it will be automatically resized when rendering
-                frameBuffer = new TextureTarget(2, 2, true, true);
-            }
-            
-            Minecraft.getInstance().setScreen(new GuiPortalScreen(dimension, position));
+            Minecraft.getInstance().gui.setScreen(new GuiPortalScreen(dimension, position));
         }
         
         public static void serverRemoveChunkLoader(ServerPlayer player) {
@@ -144,8 +171,8 @@ public class ExampleGuiPortalRendering {
         }
         
         @Override
-        public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float delta) {
-            super.render(guiGraphics, mouseX, mouseY, delta);
+        public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+            super.extractRenderState(guiGraphics);
             
             double t1 = CHelper.getSmoothCycles(503);
             double t2 = CHelper.getSmoothCycles(197);
@@ -180,21 +207,21 @@ public class ExampleGuiPortalRendering {
                 .build();
             
             // Ask it to render the world into the framebuffer the next frame
-            GuiPortalRendering.submitNextFrameRendering(worldRenderInfo, frameBuffer);
+            GuiPortalRendering.submitNextFrameRendering(worldRenderInfo, getFrameBuffer());
             
             // Draw the framebuffer
-            int h = minecraft.getWindow().getHeight();
-            int w = minecraft.getWindow().getWidth();
+            int h = this.height;
+            int w = this.width;
             MyRenderHelper.drawFramebufferWithBounds(
-                frameBuffer,
+                guiGraphics,
+                getFrameBuffer(),
                 true, // enable alpha blend
-                false, // don't modify alpha
                 (int) (w * 0.2f), (int) (w * 0.8f),
                 (int) (h * 0.2f), (int) (h * 0.8f)
             );
             
-            guiGraphics.drawCenteredString(
-                this.font, this.title, this.width / 2, 70, 16777215
+            guiGraphics.centeredText(
+                this.font, this.title, this.width / 2, 70, 0xFFFFFFFF
             );
         }
         
@@ -205,12 +232,12 @@ public class ExampleGuiPortalRendering {
         
         // close when E is pressed
         @Override
-        public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-            if (super.keyPressed(keyCode, scanCode, modifiers)) {
+        public boolean keyPressed(KeyEvent event) {
+            if (super.keyPressed(event)) {
                 return true;
             }
             
-            if (minecraft.options.keyInventory.matches(keyCode, scanCode)) {
+            if (minecraft.options.keyInventory.matches(event)) {
                 this.onClose();
                 return true;
             }

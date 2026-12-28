@@ -1,5 +1,9 @@
 package qouteall.imm_ptl.core.compat.sodium_compatibility;
 
 public interface IESodiumRenderSectionManager {
-    void ip_swapContext(SodiumRenderingContext context);
+    SodiumNestedView.SectionManagerState ip_getState();
+    
+    void ip_setState(SodiumNestedView.SectionManagerState state);
+    
+    void ip_discardVisibilityInfo();
 }

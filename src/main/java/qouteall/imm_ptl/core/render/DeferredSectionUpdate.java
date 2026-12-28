@@ -1,0 +1,15 @@
+package qouteall.imm_ptl.core.render;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.renderer.state.level.SectionUpdateRenderState;
+import net.minecraft.core.BlockPos;
+import qouteall.imm_ptl.core.ducks.IEWorldRenderer;
+
+/**
+ * {@link IEWorldRenderer#ip_compileDeferredSections()}
+ *
+ * @param cameraBlockPos The camera position of the view that requested the update.
+ */
+@Environment(EnvType.CLIENT)
+public record DeferredSectionUpdate(SectionUpdateRenderState update, BlockPos cameraBlockPos) {}

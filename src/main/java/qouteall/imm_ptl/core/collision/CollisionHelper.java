@@ -10,7 +10,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.profiling.Profiler;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.phys.AABB;
@@ -101,7 +103,7 @@ public class CollisionHelper {
     ) {
         return mayEntityCollideWithPortal(
             entity, portal,
-            entity.getEyePosition(partialTick),
+            partialTick == 0 ? getEyePosBeforeMovement(entity) : entity.getEyePosition(partialTick),
             entity.getBoundingBox()
         );
     }
@@ -401,7 +403,7 @@ public class CollisionHelper {
     }
     
     public static void updateCollidingPortalForWorld(Level world, float partialTick) {
-        world.getProfiler().push("update_colliding_portal");
+        Profiler.get().push("update_colliding_portal");
         
         List<Portal> globalPortals = GlobalPortalStorage.getGlobalPortals(world);
         Iterable<Entity> worldEntityList = McHelper.getWorldEntityList(world);
@@ -425,7 +427,7 @@ public class CollisionHelper {
             }
         }
         
-        world.getProfiler().pop();
+        Profiler.get().pop();
     }
     
     public static void init() {
@@ -492,12 +494,44 @@ public class CollisionHelper {
         );
     }
     
+    /**
+     * The movement of the player and of the vehicle that the player controls is not simulated on server.
+     * The velocity is not correct for them on server.
+     */
+    private static @Nullable Vec3 getMovementControlledByClient(Entity entity) {
+        if (entity.level().isClientSide()) {
+            return null;
+        }
+        if (entity instanceof Player player) {
+            return player.getKnownMovement();
+        }
+        if (entity.getControllingPassenger() instanceof Player player) {
+            return player.getKnownMovement();
+        }
+        return null;
+    }
+    
+    /**
+     * The teleportation is based on the camera position, which is behind the position of this tick.
+     * So the entity may go behind the portal before being teleported.
+     * Whether it should collide with the portal is determined by the position before the last movement.
+     * On server, the last tick position of the player is the same as its current position.
+     */
+    public static Vec3 getEyePosBeforeMovement(Entity entity) {
+        Vec3 movement = getMovementControlledByClient(entity);
+        if (movement != null) {
+            return McHelper.getEyePos(entity).subtract(movement);
+        }
+        return entity.getEyePosition(0);
+    }
+    
     public static AABB getStretchedBoundingBox(Entity entity) {
         // normal colliding portal update lags 1 tick before collision calculation
         // the velocity updates later after updating colliding portal
         // expand the velocity to avoid not collide with portal in time
         Vec3 backwardExpand = McHelper.lastTickPosOf(entity).subtract(entity.position());
-        Vec3 forwardExpand = McHelper.getWorldVelocity(entity);
+        Vec3 movement = getMovementControlledByClient(entity);
+        Vec3 forwardExpand = movement != null ? movement : McHelper.getWorldVelocity(entity);
         AABB box = entity.getBoundingBox()
             .expandTowards(forwardExpand.scale(1.2))
             .expandTowards(backwardExpand);
@@ -523,13 +557,13 @@ public class CollisionHelper {
     @Environment(EnvType.CLIENT)
     private static void updateClientStagnateStatus() {
         if (thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.setOverlayMessage(
+            Minecraft.getInstance().gui.hud.setOverlayMessage(
                 Component.translatable("imm_ptl.stagnate_movement"),
                 false
             );
         }
         else if (!thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.setOverlayMessage(
+            Minecraft.getInstance().gui.hud.setOverlayMessage(
                 Component.literal(""),
                 false
             );

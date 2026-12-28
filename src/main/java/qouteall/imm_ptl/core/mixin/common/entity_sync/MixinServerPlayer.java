@@ -24,19 +24,20 @@ public abstract class MixinServerPlayer extends Player implements IEServerPlayer
     private boolean isChangingDimension;
     
     public MixinServerPlayer(Level level, BlockPos blockPos, float f, GameProfile gameProfile) {
-        super(level, blockPos, f, gameProfile);
+        super(level, gameProfile);
     }
     
     @Shadow protected abstract void triggerDimensionChangeTriggers(ServerLevel origin);
     
     @Override
     public void ip_stopRidingWithoutTeleportRequest() {
-        super.stopRiding();
+        // stopRiding() moves the player to the dismount position and requests teleportation
+        super.removeVehicle();
     }
     
     @Override
     public void ip_startRidingWithoutTeleportRequest(Entity newVehicle) {
-        super.startRiding(newVehicle, true);
+        super.startRiding(newVehicle, true, false);
     }
     
     /**

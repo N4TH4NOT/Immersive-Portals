@@ -7,6 +7,7 @@ import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.resources.ResourceKey;
@@ -39,7 +40,7 @@ public abstract class MixinMultiPlayerGameMode implements IEClientPlayerInteract
     
     // the player level field is not being switched now
     @Redirect(
-        method = "method_41930", // lambda in startDestroyBlock
+        method = "lambda$startDestroyBlock$1", // lambda in startDestroyBlock
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/player/LocalPlayer;level()Lnet/minecraft/world/level/Level;"
@@ -112,6 +113,18 @@ public abstract class MixinMultiPlayerGameMode implements IEClientPlayerInteract
         return ip_redirectPacket(packet);
     }
     
+    // vanilla handles block picking on the server side since 1.21.4
+    @ModifyArg(
+        method = "handlePickItemFromBlock",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;send(Lnet/minecraft/network/protocol/Packet;)V"
+        )
+    )
+    private Packet<?> redirectSendInHandlePickItemFromBlock(Packet<?> packet) {
+        return ip_redirectPacket(packet);
+    }
+    
     private static Packet<?> ip_redirectPacket(Packet<?> packet) {
         if (ClientWorldLoader.getIsWorldSwitched()) {
             ResourceKey<Level> dimension = Minecraft.getInstance().level.dimension();
@@ -133,6 +146,16 @@ public abstract class MixinMultiPlayerGameMode implements IEClientPlayerInteract
                 
                 return McRemoteProcedureCall.createPacketToSendToServer(
                     "qouteall.imm_ptl.core.block_manipulation.BlockManipulationServer.RemoteCallables.processUseItemOnPacket",
+                    dimension,
+                    IPMcHelper.bufToBytes(buf)
+                );
+            }
+            else if (packet instanceof ServerboundPickItemFromBlockPacket pickItemPacket) {
+                FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+                ServerboundPickItemFromBlockPacket.STREAM_CODEC.encode(buf, pickItemPacket);
+                
+                return McRemoteProcedureCall.createPacketToSendToServer(
+                    "qouteall.imm_ptl.core.block_manipulation.BlockManipulationServer.RemoteCallables.processPickItemFromBlockPacket",
                     dimension,
                     IPMcHelper.bufToBytes(buf)
                 );

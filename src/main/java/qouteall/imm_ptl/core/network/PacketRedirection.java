@@ -3,6 +3,7 @@ package qouteall.imm_ptl.core.network;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -10,13 +11,14 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.BundleDelimiterPacket;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -44,8 +46,8 @@ public class PacketRedirection {
     
     // most game packets sent are redirected, so that payload id will be used very frequently
     // use a short id to reduce packet size
-    public static final ResourceLocation payloadId =
-        McHelper.newResourceLocation("i:r");
+    public static final Identifier payloadId =
+        McHelper.newIdentifier("i:r");
     
     private static final ThreadLocal<ResourceKey<Level>> serverPacketRedirection =
         ThreadLocal.withInitial(() -> null);
@@ -61,7 +63,7 @@ public class PacketRedirection {
         ThreadLocal.withInitial(() -> null);
     
     public static void init() {
-        PayloadTypeRegistry.playS2C().register(Payload.TYPE, Payload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Payload.TYPE, Payload.CODEC);
     }
     
     public static void withForceRedirect(ServerLevel world, Runnable func) {
@@ -97,7 +99,7 @@ public class PacketRedirection {
             }
         }
     }
-    
+
     /**
      * If it's not null, all sent packets will be wrapped into redirected packet
      * {@link MixinServerGamePacketListenerImpl_Redirect}
@@ -119,7 +121,7 @@ public class PacketRedirection {
         else {
             serverPlayNetworkHandler.send(
                 createRedirectedMessage(
-                    serverPlayNetworkHandler.player.server,
+                    serverPlayNetworkHandler.player.level().getServer(),
                     dimension,
                     packet
                 )
@@ -178,7 +180,7 @@ public class PacketRedirection {
         ResourceKey<Level> dimension,
         Packet<ClientGamePacketListener> packet
     ) {
-        player.connection.send(createRedirectedMessage(player.server, dimension, packet));
+        player.connection.send(createRedirectedMessage(player.level().getServer(), dimension, packet));
     }
     
     // Note this doesn't consider bundle packet
@@ -272,6 +274,22 @@ public class PacketRedirection {
                 PLACEHOLDER_PROTOCOL_INFO.codec().decode(buf);
             
             return new Payload(dimensionIntId, packet);
+        }
+        
+        /**
+         * The redirected packets should be handled in the same order as the other packets,
+         * so they should be put into the same queue as vanilla.
+         *
+         * @param redirectPacket The packet that contains this payload
+         */
+        @Environment(EnvType.CLIENT)
+        public void handleInOrder(
+            ClientboundCustomPayloadPacket redirectPacket, ClientGamePacketListener listener
+        ) {
+            PacketUtils.ensureRunningOnSameThread(
+                redirectPacket, listener, Minecraft.getInstance().packetProcessor()
+            );
+            handle(listener);
         }
         
         @SuppressWarnings({"unchecked", "rawtypes"})

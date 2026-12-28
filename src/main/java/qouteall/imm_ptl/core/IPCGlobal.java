@@ -7,14 +7,14 @@ import qouteall.imm_ptl.core.render.renderer.PortalRenderer;
 import qouteall.imm_ptl.core.render.renderer.RendererDebug;
 import qouteall.imm_ptl.core.render.renderer.RendererDummy;
 import qouteall.imm_ptl.core.render.renderer.RendererUsingFrameBuffer;
-import qouteall.imm_ptl.core.render.renderer.RendererUsingStencil;
+import qouteall.imm_ptl.core.render.renderer.RendererUsingLayers;
 import qouteall.q_misc_util.Helper;
 
 @Environment(EnvType.CLIENT)
 public class IPCGlobal {
     
     public static PortalRenderer renderer;
-    public static RendererUsingStencil rendererUsingStencil;
+    public static RendererUsingLayers rendererUsingLayers;
     public static RendererUsingFrameBuffer rendererUsingFrameBuffer;
     public static RendererDummy rendererDummy = new RendererDummy();
     public static RendererDebug rendererDebug = new RendererDebug();
@@ -31,12 +31,6 @@ public class IPCGlobal {
     
     public static boolean useSuperAdvancedFrustumCulling = true;
     public static boolean earlyFrustumCullingPortal = true;
-    
-    public static boolean useSeparatedStencilFormat = false;
-    
-    public static boolean experimentalIrisPortalRenderer = false;
-    
-    public static boolean debugEnableStencilWithIris = false;
     
     /**
      * Fired when client exits world or doing conventional dimension travel (with loading screen).

@@ -1,19 +1,18 @@
 package qouteall.imm_ptl.core.render;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
-import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
-import qouteall.imm_ptl.core.ducks.IECamera;
-import qouteall.imm_ptl.core.ducks.IEMinecraftClient;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
 import qouteall.imm_ptl.core.render.context_management.WorldRenderInfo;
 
@@ -39,51 +38,29 @@ public class GuiPortalRendering {
         WorldRenderInfo worldRenderInfo,
         RenderTarget framebuffer
     ) {
-        RenderStates.basicProjectionMatrix = null;
+        Minecraft client = Minecraft.getInstance();
+        ClientLevel playerWorld = client.level;
         
-        CHelper.checkGlError();
-        
-        ((IECamera) RenderStates.originalCamera).ip_resetState(
-            worldRenderInfo.cameraPos, worldRenderInfo.world
-        );
-        
+        Validate.isTrue(framebuffer != client.gameRenderer.mainRenderTarget());
         Validate.isTrue(renderingFrameBuffer == null);
         renderingFrameBuffer = framebuffer;
         
-        MyRenderHelper.restoreViewPort();
-        
-        RenderTarget mcFb = MyGameRenderer.client.getMainRenderTarget();
-        
-        Validate.isTrue(mcFb != framebuffer);
-        
-        ((IEMinecraftClient) MyGameRenderer.client).ip_setFrameBuffer(framebuffer);
-        
-        if (!worldRenderInfo.doRenderSky) {
-            // pre-clear the framebuffer with 0 alpha, if it doesn't render the sky
-            GlStateManager._colorMask(true, true, true, true);
-            framebuffer.setClearColor(0, 0, 0, 0);
-            framebuffer.clear(true);
-        }
-        
-        framebuffer.bindWrite(true);
+        // the camera position of the portals in that view will be calculated from it
+        Camera camera = RenderStates.originalCamera;
+        Vec3 originalCameraPos = camera.position();
+        camera.setLevel(worldRenderInfo.world);
+        camera.setPosition(worldRenderInfo.cameraPos);
         
         IPCGlobal.renderer.prepareRendering();
         
-        IPCGlobal.renderer.invokeWorldRendering(worldRenderInfo);
+        IPCGlobal.renderer.invokeWorldRendering(worldRenderInfo, framebuffer, null);
         
         IPCGlobal.renderer.finishRendering();
         
-        ((IEMinecraftClient) MyGameRenderer.client).ip_setFrameBuffer(mcFb);
-        
-        mcFb.bindWrite(true);
+        camera.setLevel(playerWorld);
+        camera.setPosition(originalCameraPos);
         
         renderingFrameBuffer = null;
-        
-        MyRenderHelper.restoreViewPort();
-        
-        CHelper.checkGlError();
-        
-        RenderStates.basicProjectionMatrix = null;
     }
     
     private static final HashMap<RenderTarget, WorldRenderInfo> renderingTasks = new HashMap<>();
@@ -99,9 +76,9 @@ public class GuiPortalRendering {
         
         Validate.isTrue(!renderingTasks.containsKey(renderTarget));
         
-        RenderTarget mcFB = Minecraft.getInstance().getMainRenderTarget();
+        RenderTarget mcFB = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         if (renderTarget.width != mcFB.width || renderTarget.height != mcFB.height) {
-            renderTarget.resize(mcFB.width, mcFB.height, true);
+            renderTarget.resize(mcFB.width, mcFB.height);
             LOGGER.info("Resized Framebuffer for GUI Portal Rendering");
         }
         

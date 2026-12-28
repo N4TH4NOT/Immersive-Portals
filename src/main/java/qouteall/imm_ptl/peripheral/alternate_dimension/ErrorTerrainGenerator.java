@@ -5,35 +5,37 @@ import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.Util;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.util.context.ContextMap;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.level.chunk.ProtoChunk;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseChunk;
+import net.minecraft.world.level.levelgen.NoiseColumn;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.densityfunction.DensityFunctions;
+import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import qouteall.q_misc_util.Helper;
 
-import java.util.ArrayList;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-public class ErrorTerrainGenerator extends DelegatedChunkGenerator {
+public class ErrorTerrainGenerator extends DelegatedChunkGenerator<NoiseBasedChunkGenerator> {
     
     public static final MapCodec<ErrorTerrainGenerator> MAP_CODEC = RecordCodecBuilder.mapCodec(
         instance -> instance.group(
@@ -65,15 +67,11 @@ public class ErrorTerrainGenerator extends DelegatedChunkGenerator {
     public static final int averageY = 64;
     public static final int maxY = 128;
     
-    private final BlockState air = Blocks.AIR.defaultBlockState();
-    private final BlockState defaultBlock = Blocks.STONE.defaultBlockState();
-    private final BlockState defaultFluid = Blocks.WATER.defaultBlockState();
-    
     private final LoadingCache<ChunkPos, RegionErrorTerrainGenerator> cache;
     
     
     public ErrorTerrainGenerator(
-        BiomeSource biomeSource, ChunkGenerator delegate
+        BiomeSource biomeSource, NoiseBasedChunkGenerator delegate
     ) {
         super(biomeSource, delegate);
         
@@ -84,7 +82,7 @@ public class ErrorTerrainGenerator extends DelegatedChunkGenerator {
                 new CacheLoader<ChunkPos, RegionErrorTerrainGenerator>() {
                     public RegionErrorTerrainGenerator load(ChunkPos key) {
                         return new RegionErrorTerrainGenerator(
-                            key.x, key.z,
+                            key.x(), key.z(),
                             System.nanoTime()
                             // use the system time as seed
                             // there is no need to keep the error terrain generation consistent
@@ -99,63 +97,110 @@ public class ErrorTerrainGenerator extends DelegatedChunkGenerator {
     }
     
     @Override
-    public @NotNull CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState randomState, StructureManager structureManager, ChunkAccess chunkAccess) {
-        LevelChunkSection[] sectionArray = chunkAccess.getSections();
-        ArrayList<LevelChunkSection> locked = new ArrayList<>();
-        for (LevelChunkSection chunkSection : sectionArray) {
-            if (chunkSection != null) {
-                chunkSection.acquire();
-                locked.add(chunkSection);
-            }
-        }
-        return CompletableFuture.supplyAsync(() -> {
-            doPopulateNoise(chunkAccess);
-            return chunkAccess;
-        }, Util.backgroundExecutor()).thenApplyAsync((chunkx) -> {
-            for (LevelChunkSection chunkSection : locked) {
-                chunkSection.release();
-            }
-            
-            return chunkx;
-        }, Util.backgroundExecutor());
+    public @NotNull CompletableFuture<ChunkAccess> buildTerrain(
+        ChunkAccess chunkAccess, Blender blender, RandomState randomState, StructureManager structureManager,
+        @Nullable WorldGenRegion worldGenRegion, Set<Holder<Biome>> possibleBiomes
+    ) {
+        return CustomShapeTerrain.buildTerrain(
+            delegate, delegate.generatorSettings().value().noiseSettings(),
+            (volume, samplerFields, surfaceAquifer) -> new ErrorTerrainShape(
+                randomState, volume, samplerFields, surfaceAquifer,
+                delegate.globalFluidPicker.get(), getRegionGenerator(chunkAccess.getPos())
+            ),
+            chunkAccess, blender, randomState, structureManager, worldGenRegion, possibleBiomes
+        );
     }
     
-    public void doPopulateNoise(ChunkAccess chunk) {
-        ProtoChunk protoChunk = (ProtoChunk) chunk;
-        ChunkPos pos = chunk.getPos();
-        Heightmap oceanFloorHeightMap = protoChunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
-        Heightmap surfaceHeightMap = protoChunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
-        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
-        
-        int regionX = Math.floorDiv(pos.x, regionChunkNum);
-        int regionZ = Math.floorDiv(pos.z, regionChunkNum);
-        RegionErrorTerrainGenerator generator = Helper.noError(() ->
+    private RegionErrorTerrainGenerator getRegionGenerator(ChunkPos pos) {
+        int regionX = Math.floorDiv(pos.x(), regionChunkNum);
+        int regionZ = Math.floorDiv(pos.z(), regionChunkNum);
+        return Helper.noError(() ->
             cache.get(new ChunkPos(regionX, regionZ))
         );
-        
-        for (int sectionY = 0; sectionY < 16; sectionY++) {
-            LevelChunkSection section = protoChunk.getSection(sectionY);
-            
-            for (int localX = 0; localX < 16; localX++) {
-                for (int localZ = 0; localZ < 16; localZ++) {
-                    for (int localY = 0; localY < 16; localY++) {
-                        int worldX = pos.x * 16 + localX;
-                        int worldY = sectionY * 16 + localY;
-                        int worldZ = pos.z * 16 + localZ;
-                        
-                        BlockState currBlockState = generator.getBlockComposition(
-                            worldX, worldY, worldZ
-                        );
-                        
-                        if (currBlockState != air) {
-                            section.setBlockState(localX, localY, localZ, currBlockState, false);
-                            oceanFloorHeightMap.update(localX, worldY, localZ, currBlockState);
-                            surfaceHeightMap.update(localX, worldY, localZ, currBlockState);
-                        }
-                    }
-                }
-            }
-        }
     }
     
+    /**
+     * It replaces the blocks from the noise with the blocks from {@link RegionErrorTerrainGenerator}.
+     */
+    private static class ErrorTerrainShape extends NoiseChunk {
+        private final Aquifer surfaceAquifer;
+        private final BlockState[] blocks;
+        private final int[] columnTopIndices;
+        private final int topIndex;
+        
+        private ErrorTerrainShape(
+            RandomState randomState, DensityVolume volume, ContextMap samplerFields, Aquifer surfaceAquifer,
+            Aquifer.FluidPicker fluidPicker, RegionErrorTerrainGenerator generator
+        ) {
+            super(randomState, volume, samplerFields, DensityFunctions.zero(), null, fluidPicker);
+            this.surfaceAquifer = surfaceAquifer;
+            this.blocks = new BlockState[volume.size()];
+            this.columnTopIndices = new int[volume.sizeX() * volume.sizeZ()];
+            
+            int maxTopIndex = -1;
+            for (int z = 0; z < volume.sizeZ(); z++) {
+                for (int x = 0; x < volume.sizeX(); x++) {
+                    int columnTopIndex = -1;
+                    for (int y = 0; y < volume.sizeY(); y++) {
+                        BlockState block = generator.getBlockComposition(
+                            volume.blockX(x), volume.blockY(y), volume.blockZ(z)
+                        );
+                        blocks[volume.indexUnchecked(x, y, z)] = block;
+                        if (!block.isAir()) {
+                            columnTopIndex = y;
+                        }
+                    }
+                    columnTopIndices[x + z * volume.sizeX()] = columnTopIndex;
+                    maxTopIndex = Math.max(maxTopIndex, columnTopIndex);
+                }
+            }
+            this.topIndex = maxTopIndex;
+        }
+        
+        private int getColumnTopIndex(int x, int z) {
+            DensityVolume volume = volume();
+            return columnTopIndices[
+                Math.clamp(x, 0, volume.sizeX() - 1)
+                    + Math.clamp(z, 0, volume.sizeZ() - 1) * volume.sizeX()
+                ];
+        }
+        
+        @Override
+        public Aquifer aquifer() {
+            return surfaceAquifer;
+        }
+        
+        @Override
+        public NoiseColumn prepareColumn(int x, int z) {
+            DensityVolume volume = volume();
+            NoiseColumn column = new NoiseColumn(volume.minBlockY(), volume.sizeY());
+            
+            for (int y = 0; y <= getColumnTopIndex(x, z); y++) {
+                BlockState block = blocks[volume.indexUnchecked(x, y, z)];
+                if (block.isAir()) {
+                    continue;
+                }
+                if (block.getFluidState().isEmpty()) {
+                    column.setSolid(volume.blockY(y));
+                }
+                else {
+                    column.setFluid(volume.blockY(y), block);
+                }
+            }
+            
+            column.surfaceGradientX = getColumnTopIndex(x + 1, z) - getColumnTopIndex(x - 1, z);
+            column.surfaceGradientZ = getColumnTopIndex(x, z + 1) - getColumnTopIndex(x, z - 1);
+            
+            return column;
+        }
+        
+        @Override
+        public DensityVolume volumeWithBlocks() {
+            DensityVolume volume = volume();
+            return new DensityVolume(
+                volume.sizeX(), Math.max(topIndex + 1, 1), volume.sizeZ(),
+                volume.minBlockX(), volume.minBlockY(), volume.minBlockZ()
+            );
+        }
+    }
 }

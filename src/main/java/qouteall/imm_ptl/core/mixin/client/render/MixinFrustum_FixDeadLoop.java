@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
 import qouteall.imm_ptl.core.render.TransformationManager;
 import qouteall.q_misc_util.Helper;
@@ -26,8 +27,12 @@ public abstract class MixinFrustum_FixDeadLoop {
     @Shadow
     private Vector4f viewVector;
     
-    @Shadow @Final private FrustumIntersection intersection;
-    private static LimitedLogger limitedLogger = new LimitedLogger(10);
+    @Shadow
+    @Final
+    private FrustumIntersection intersection;
+    
+    @Unique
+    private static final LimitedLogger limitedLogger = new LimitedLogger(10);
     
     /**
      * Make it to not deadloop when using isometric view.
@@ -52,7 +57,10 @@ public abstract class MixinFrustum_FixDeadLoop {
         
         int countLimit = 10; // limit the loop count
         
-        while (this.intersection.intersectAab((float) (minX - this.camX), (float) (minY - this.camY), (float) (minZ - this.camZ), (float) (maxX - this.camX), (float) (maxY - this.camY), (float) (maxZ - this.camZ))!= -2) {
+        while (this.intersection.intersectAab(
+            (float) (minX - this.camX), (float) (minY - this.camY), (float) (minZ - this.camZ),
+            (float) (maxX - this.camX), (float) (maxY - this.camY), (float) (maxZ - this.camZ)
+        ) != FrustumIntersection.INSIDE) {
             this.camX -= (double) (this.viewVector.x() * 4.0F);
             this.camY -= (double) (this.viewVector.y() * 4.0F);
             this.camZ -= (double) (this.viewVector.z() * 4.0F);

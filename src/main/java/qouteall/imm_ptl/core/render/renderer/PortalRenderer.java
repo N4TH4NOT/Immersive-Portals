@@ -1,11 +1,9 @@
 package qouteall.imm_ptl.core.render.renderer;
 
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
-import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -19,7 +17,6 @@ import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.compat.IPModInfoChecking;
-import qouteall.imm_ptl.core.compat.iris_compatibility.ExperimentalIrisPortalRenderer;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisCompatibilityPortalRenderer;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisPortalRenderer;
@@ -27,7 +24,6 @@ import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
 import qouteall.imm_ptl.core.render.MyGameRenderer;
-import qouteall.imm_ptl.core.render.MyRenderHelper;
 import qouteall.imm_ptl.core.render.TransformationManager;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
@@ -37,7 +33,6 @@ import qouteall.q_misc_util.Helper;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 public abstract class PortalRenderer {
     
@@ -60,6 +55,22 @@ public abstract class PortalRenderer {
     
     public static final Minecraft client = Minecraft.getInstance();
     
+    /**
+     * Rendering the portals requires ending the current render pass and beginning a new one after that.
+     *
+     * @return Whether {@link PortalRenderer#onBeforeTranslucentRendering(Matrix4f)} will render something.
+     */
+    public boolean hasPortalToRender() {
+        return !getPortalsToRender().isEmpty();
+    }
+    
+    /**
+     * It will be called after rendering solid things and before rendering translucent things.
+     * It will also be called when rendering the world inside portal.
+     * There is no render pass being opened.
+     *
+     * @param modelView Converts the world coordinate relative to the camera to the view coordinate.
+     */
     public abstract void onBeforeTranslucentRendering(Matrix4f modelView);
     
     // will be called when rendering portal
@@ -74,25 +85,9 @@ public abstract class PortalRenderer {
     // this will NOT be called when rendering portal
     public abstract void finishRendering();
     
-    // this will be called when rendering portal entities
-    public abstract void renderPortalInEntityRenderer(Portal portal);
-    
-    // return true to skip framebuffer clear
-    // this will also be called in outer world rendering
-    public abstract boolean replaceFrameBufferClearing();
-    
-    protected List<Portal> getPortalsToRender(Matrix4f modelView) {
-        Supplier<Frustum> frustumSupplier = Helper.cached(() -> {
-            Frustum frustum = new Frustum(
-                modelView,
-                RenderSystem.getProjectionMatrix()
-            );
-            
-            Vec3 cameraPos = client.gameRenderer.getMainCamera().getPosition();
-            frustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
-            
-            return frustum;
-        });
+    protected List<Portal> getPortalsToRender() {
+        Frustum frustum = client.gameRenderer.gameRenderState
+            .levelRenderState.cameraRenderState.cullFrustum;
         
         ObjectArrayList<Portal> renderables = new ObjectArrayList<>();
         
@@ -100,14 +95,14 @@ public abstract class PortalRenderer {
         assert world != null;
         List<Portal> globalPortals = GlobalPortalStorage.getGlobalPortals(world);
         for (Portal globalPortal : globalPortals) {
-            if (!shouldSkipRenderingPortal(globalPortal, frustumSupplier)) {
+            if (!shouldSkipRenderingPortal(globalPortal, frustum)) {
                 renderables.add(globalPortal);
             }
         }
         
         world.entitiesForRendering().forEach(e -> {
             if (e instanceof Portal portal) {
-                if (!shouldSkipRenderingPortal(portal, frustumSupplier)) {
+                if (!shouldSkipRenderingPortal(portal, frustum)) {
                     renderables.add(portal);
                 }
             }
@@ -120,7 +115,7 @@ public abstract class PortalRenderer {
         return renderables;
     }
     
-    private static boolean shouldSkipRenderingPortal(Portal portal, Supplier<Frustum> frustumSupplier) {
+    private static boolean shouldSkipRenderingPortal(Portal portal, Frustum frustum) {
         if (!portal.isPortalValid()) {
             return true;
         }
@@ -156,7 +151,6 @@ public abstract class PortalRenderer {
         if (IPCGlobal.earlyFrustumCullingPortal) {
             // frustum culling does not work when portal is very close
             if (distance > 0.1) {
-                Frustum frustum = frustumSupplier.get();
                 if (!frustum.isVisible(portal.getThinBoundingBox())) {
                     return true;
                 }
@@ -194,8 +188,12 @@ public abstract class PortalRenderer {
         return range;
     }
     
+    /**
+     * @param renderTarget         {@link MyGameRenderer#renderWorldNew}
+     * @param beforeLevelRendering {@link MyGameRenderer#renderWorldNew}
+     */
     protected final void renderPortalContent(
-        Portal portal
+        Portal portal, RenderTarget renderTarget, Runnable beforeLevelRendering
     ) {
         if (PortalRendering.getPortalLayer() > PortalRendering.getMaxPortalLayer()) {
             return;
@@ -218,16 +216,12 @@ public abstract class PortalRenderer {
                 .setDoRenderHand(false)
                 .setEnableViewBobbing(true)
                 .setDoRenderSky(!portal.isFuseView())
-                .build()
+                .build(),
+            renderTarget,
+            beforeLevelRendering
         );
         
         PortalRendering.onEndPortalWorldRendering();
-        
-        GlStateManager._enableDepthTest();
-        
-        MyRenderHelper.restoreViewPort();
-        
-        
     }
     
     private static int getPortalRenderDistance(Portal portal) {
@@ -247,11 +241,12 @@ public abstract class PortalRenderer {
     }
     
     public void invokeWorldRendering(
-        WorldRenderInfo worldRenderInfo
+        WorldRenderInfo worldRenderInfo, RenderTarget renderTarget, @Nullable Runnable beforeLevelRendering
     ) {
         MyGameRenderer.renderWorldNew(
             worldRenderInfo,
-            Runnable::run
+            renderTarget,
+            beforeLevelRendering
         );
     }
     
@@ -303,8 +298,6 @@ public abstract class PortalRenderer {
         return portal.hasScaling() && portal.isFuseView();
     }
     
-    public void onBeginIrisTranslucentRendering(Matrix4f modelView) {}
-    
     private static boolean fabulousWarned = false;
     
     public static void switchToCorrectRenderer() {
@@ -313,7 +306,7 @@ public abstract class PortalRenderer {
             return;
         }
         
-        if (Minecraft.getInstance().options.graphicsMode().get() == GraphicsStatus.FABULOUS) {
+        if (Minecraft.getInstance().options.improvedTransparency().get()) {
             if (!fabulousWarned) {
                 fabulousWarned = true;
                 CHelper.printChat(Component.translatable("imm_ptl.fabulous_warning"));
@@ -324,11 +317,6 @@ public abstract class PortalRenderer {
         
         if (IrisInterface.invoker.isIrisPresent()) {
             if (IrisInterface.invoker.isShaders()) {
-                if (IPCGlobal.experimentalIrisPortalRenderer) {
-                    switchRenderer(ExperimentalIrisPortalRenderer.instance);
-                    return;
-                }
-                
                 switch (IPGlobal.renderMode) {
                     case normal -> switchRenderer(IrisPortalRenderer.instance);
                     case compatibility -> switchRenderer(IrisCompatibilityPortalRenderer.instance);
@@ -340,7 +328,7 @@ public abstract class PortalRenderer {
         }
         
         switch (IPGlobal.renderMode) {
-            case normal -> switchRenderer(IPCGlobal.rendererUsingStencil);
+            case normal -> switchRenderer(IPCGlobal.rendererUsingLayers);
             case compatibility -> switchRenderer(IPCGlobal.rendererUsingFrameBuffer);
             case debug -> switchRenderer(IPCGlobal.rendererDebug);
             case none -> switchRenderer(IPCGlobal.rendererDummy);

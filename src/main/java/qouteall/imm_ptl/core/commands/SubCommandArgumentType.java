@@ -3,7 +3,6 @@ package qouteall.imm_ptl.core.commands;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.StringReader;
-import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -12,8 +11,10 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
-import net.fabricmc.fabric.api.command.v2.ArgumentTypeRegistry;
-import net.minecraft.commands.synchronization.SingletonArgumentInfo;
+import net.minecraft.commands.arguments.SerializableArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import qouteall.imm_ptl.core.McHelper;
 
 import java.util.Collection;
@@ -21,8 +22,16 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-public class SubCommandArgumentType implements ArgumentType<String> {
+public class SubCommandArgumentType implements SerializableArgument.ContextFree<String> {
     public static final SubCommandArgumentType instance = new SubCommandArgumentType();
+    
+    public static final SerializableArgument.Type<SubCommandArgumentType> TYPE =
+        SerializableArgument.singletonType(instance);
+    
+    @Override
+    public SerializableArgument.Type<SubCommandArgumentType> type() {
+        return TYPE;
+    }
     
     @Override
     public String parse(StringReader reader) throws CommandSyntaxException {
@@ -41,7 +50,15 @@ public class SubCommandArgumentType implements ArgumentType<String> {
      * {@link CommandDispatcher#getCompletionSuggestions(ParseResults, int)}
      */
     @Override
-    public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
+    public CompletableFuture<Suggestions> listSuggestions(
+        CommandContext<? extends SuggestionContext> context, SuggestionsBuilder builder
+    ) {
+        return listSubCommandSuggestions(context, builder);
+    }
+    
+    private static <S> CompletableFuture<Suggestions> listSubCommandSuggestions(
+        CommandContext<S> context, SuggestionsBuilder builder
+    ) {
         CommandNode<S> rootNode = context.getRootNode();
         CommandDispatcher<S> commandDispatcher = new CommandDispatcher<>(((RootCommandNode<S>) rootNode));
         
@@ -75,11 +92,10 @@ public class SubCommandArgumentType implements ArgumentType<String> {
     }
     
     public static void init() {
-        ArgumentTypeRegistry.registerArgumentType(
-            McHelper.newResourceLocation("imm_ptl:sub_command_argument_type"),
-            SubCommandArgumentType.class,
-            SingletonArgumentInfo.contextFree(() -> instance)
+        Registry.register(
+            BuiltInRegistries.COMMAND_ARGUMENT_TYPE,
+            McHelper.newIdentifier("imm_ptl:sub_command_argument_type"),
+            TYPE
         );
-        
     }
 }

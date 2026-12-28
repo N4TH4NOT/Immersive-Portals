@@ -1,17 +1,19 @@
 package qouteall.imm_ptl.core.platform_specific;
 
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.core.registries.BuiltInClientRegistries;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.IPModMainClient;
 import qouteall.imm_ptl.core.compat.IPModInfoChecking;
-import qouteall.imm_ptl.core.compat.iris_compatibility.ExperimentalIrisPortalRenderer;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumInterface;
 import qouteall.imm_ptl.core.portal.BreakableMirror;
@@ -49,17 +51,32 @@ public class IPModEntryClient implements ClientModInitializer {
             VerticalConnectingPortal.ENTITY_TYPE,
             GeneralBreakablePortal.ENTITY_TYPE
         }).forEach(
-            entityType -> EntityRendererRegistry.register(
+            entityType -> registerEntityRenderer(
                 entityType,
                 (EntityRendererProvider) PortalEntityRenderer::new
             )
         );
         
-        EntityRendererRegistry.register(
+        registerEntityRenderer(
             LoadingIndicatorEntity.entityType,
             LoadingIndicatorRenderer::new
         );
         
+    }
+    
+    private static <E extends Entity> void registerEntityRenderer(
+        EntityType<? extends E> entityType, EntityRendererProvider<E> provider
+    ) {
+        // The registry refuses the same object twice,
+        // but all portal entity types are registered with the same provider object.
+        // This lambda captures the provider, so every call creates a new object.
+        EntityRendererProvider<E> distinctProvider = context -> provider.create(context);
+        
+        Registry.register(
+            BuiltInClientRegistries.ENTITY_RENDERER,
+            BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
+            distinctProvider
+        );
     }
     
     @Override
@@ -92,7 +109,6 @@ public class IPModEntryClient implements ClientModInitializer {
         if (FabricLoader.getInstance().isModLoaded("iris")) {
             Helper.log("Iris is present");
             IrisInterface.invoker = new IrisInterface.OnIrisPresent();
-            ExperimentalIrisPortalRenderer.init();
             
             IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.oneShotTask(() -> {
                 if (IPConfig.getConfig().shouldDisplayWarning("iris")) {

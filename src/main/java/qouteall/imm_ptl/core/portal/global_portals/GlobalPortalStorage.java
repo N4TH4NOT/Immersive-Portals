@@ -11,19 +11,24 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientCommonPacketListener;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.world.level.storage.LevelResource;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -36,13 +41,17 @@ import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.api.PortalAPI;
 import qouteall.imm_ptl.core.ducks.IEClientWorld;
+import qouteall.imm_ptl.core.mc_utils.NbtCompatibility;
 import qouteall.imm_ptl.core.network.ImmPtlNetworking;
 import qouteall.imm_ptl.core.platform_specific.O_O;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.q_misc_util.Helper;
 import qouteall.q_misc_util.MiscHelper;
 
+import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -95,20 +104,67 @@ public class GlobalPortalStorage extends SavedData {
         ServerLevel world
     ) {
         return world.getDataStorage().computeIfAbsent(
-            new SavedData.Factory<>(
+            new SavedDataType<>(
+                McHelper.newIdentifier("immersive_portals:global_portal"),
                 () -> {
-                    LOGGER.info("Global portal storage initialized {}", world.dimension().location());
-                    return new GlobalPortalStorage(world);
-                },
-                (nbt, holderLookup) -> {
+                    LOGGER.info("Global portal storage initialized {}", world.dimension().identifier());
                     GlobalPortalStorage globalPortalStorage = new GlobalPortalStorage(world);
-                    globalPortalStorage.fromNbt(nbt);
+                    globalPortalStorage.loadLegacyFile();
                     return globalPortalStorage;
                 },
-                null
-            ),
-            "global_portal"
+                CompoundTag.CODEC.xmap(
+                    nbt -> {
+                        GlobalPortalStorage globalPortalStorage = new GlobalPortalStorage(world);
+                        globalPortalStorage.fromNbt(nbt);
+                        return globalPortalStorage;
+                    },
+                    globalPortalStorage -> globalPortalStorage.save(new CompoundTag(), world.registryAccess())
+                ),
+                null // Fabric API allows null
+            )
         );
+    }
+    
+    /**
+     * Minecraft moved the saved data into other folders after 1.21.
+     * When upgrading a world, Minecraft only moves its own files.
+     */
+    private void loadLegacyFile() {
+        ServerLevel currWorld = world.get();
+        Validate.notNull(currWorld, "world is null");
+        
+        Path worldPath = currWorld.getServer().getWorldPath(LevelResource.ROOT);
+        ResourceKey<Level> dimension = currWorld.dimension();
+        Path dimensionPath;
+        if (dimension == Level.OVERWORLD) {
+            dimensionPath = worldPath;
+        }
+        else if (dimension == Level.NETHER) {
+            dimensionPath = worldPath.resolve("DIM-1");
+        }
+        else if (dimension == Level.END) {
+            dimensionPath = worldPath.resolve("DIM1");
+        }
+        else {
+            dimensionPath = worldPath.resolve("dimensions")
+                .resolve(dimension.identifier().getNamespace())
+                .resolve(dimension.identifier().getPath());
+        }
+        
+        Path legacyFile = dimensionPath.resolve("data").resolve("global_portal.dat");
+        if (!Files.exists(legacyFile)) {
+            return;
+        }
+        
+        try {
+            CompoundTag fileTag = NbtIo.readCompressed(legacyFile, NbtAccounter.unlimitedHeap());
+            fromNbt(fileTag.getCompoundOrEmpty("data"));
+            setDirty();
+            LOGGER.info("Loaded {} global portals from {}", data.size(), legacyFile);
+        }
+        catch (IOException e) {
+            LOGGER.error("Failed to load global portals from {}", legacyFile, e);
+        }
     }
     
     @Environment(EnvType.CLIENT)
@@ -148,7 +204,7 @@ public class GlobalPortalStorage extends SavedData {
     public static Packet<ClientCommonPacketListener> createSyncPacket(
         ServerLevel world, GlobalPortalStorage storage
     ) {
-        return ServerPlayNetworking.createS2CPacket(
+        return ServerPlayNetworking.createClientboundPacket(
             new ImmPtlNetworking.GlobalPortalSyncPacket(
                 PortalAPI.serverDimKeyToInt(world.getServer(), world.dimension()),
                 storage.save(new CompoundTag(), world.registryAccess())
@@ -208,13 +264,13 @@ public class GlobalPortalStorage extends SavedData {
         data = newData;
         
         if (tag.contains("version")) {
-            version = tag.getInt("version");
+            version = tag.getInt("version").orElse(0);
         }
         
         if (tag.contains("bedrockReplacement")) {
-            bedrockReplacement = NbtUtils.readBlockState(
+            bedrockReplacement = NbtCompatibility.readBlockState(
                 currWorld.holderLookup(Registries.BLOCK),
-                tag.getCompound("bedrockReplacement")
+                tag.getCompoundOrEmpty("bedrockReplacement")
             );
         }
         else {
@@ -229,12 +285,12 @@ public class GlobalPortalStorage extends SavedData {
         Level currWorld
     ) {
         /**{@link CompoundTag#getType()}*/
-        ListTag listTag = tag.getList("data", 10);
+        ListTag listTag = tag.getListOrEmpty("data");
         
         List<Portal> newData = new ArrayList<>();
         
         for (int i = 0; i < listTag.size(); i++) {
-            CompoundTag compoundTag = listTag.getCompound(i);
+            CompoundTag compoundTag = listTag.getCompoundOrEmpty(i);
             Portal e = readPortalFromTag(currWorld, compoundTag);
             if (e != null) {
                 newData.add(e);
@@ -247,11 +303,11 @@ public class GlobalPortalStorage extends SavedData {
     }
     
     private static Portal readPortalFromTag(Level currWorld, CompoundTag compoundTag) {
-        ResourceLocation entityId = McHelper.newResourceLocation(compoundTag.getString("entity_type"));
-        EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.get(entityId);
+        Identifier entityId = McHelper.newIdentifier(compoundTag.getString("entity_type").orElse(""));
+        EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getValue(entityId);
         
-        Entity e = entityType.create(currWorld);
-        e.load(compoundTag);
+        Entity e = entityType.create(currWorld, EntitySpawnReason.LOAD);
+        NbtCompatibility.load(e, compoundTag);
         
         ((Portal) e).isGlobalPortal = true;
         
@@ -262,7 +318,6 @@ public class GlobalPortalStorage extends SavedData {
         return (Portal) e;
     }
     
-    @Override
     public @NotNull CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         if (data == null) {
             return tag;
@@ -275,7 +330,7 @@ public class GlobalPortalStorage extends SavedData {
         for (Portal portal : data) {
             Validate.isTrue(portal.level() == currWorld);
             CompoundTag portalTag = new CompoundTag();
-            portal.saveWithoutId(portalTag);
+            portalTag.merge(NbtCompatibility.save(portal));
             portalTag.putString(
                 "entity_type",
                 EntityType.getKey(portal.getType()).toString()
@@ -311,7 +366,7 @@ public class GlobalPortalStorage extends SavedData {
         data.removeIf(e -> {
             ResourceKey<Level> dimensionTo = ((Portal) e).getDestDim();
             if (server.getLevel(dimensionTo) == null) {
-                LOGGER.error("Missing Dimension for global portal {}", dimensionTo.location());
+                LOGGER.error("Missing Dimension for global portal {}", dimensionTo.identifier());
                 return true;
             }
             return false;
@@ -345,7 +400,7 @@ public class GlobalPortalStorage extends SavedData {
         
         ((IEClientWorld) world).ip_setGlobalPortals(newPortals);
         
-        LOGGER.info("Global Portals Updated {}", dimension.location());
+        LOGGER.info("Global Portals Updated {}", dimension.identifier());
     }
     
     public static void convertNormalPortalIntoGlobalPortal(Portal portal) {

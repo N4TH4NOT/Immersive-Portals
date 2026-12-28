@@ -4,6 +4,8 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -11,8 +13,8 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.RenderShape;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -56,8 +58,11 @@ public class PortalPlaceholderBlock extends Block {
     
     public static final PortalPlaceholderBlock instance = new PortalPlaceholderBlock(
         BlockBehaviour.Properties.of()
-            .noCollission()
-            .sound(SoundType.GLASS)
+            .setId(ResourceKey.create(
+                Registries.BLOCK, McHelper.newIdentifier("immersive_portals:nether_portal_block")
+            ))
+            .noCollision()
+            .sound(BlockSoundSets.GLASS)
             .strength(1.0f, 0)
             .noOcclusion()
             .noLootTable()

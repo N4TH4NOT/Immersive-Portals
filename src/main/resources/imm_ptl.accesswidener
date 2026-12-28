@@ -1,4 +1,4 @@
-accessWidener v2 named
+accessWidener v2 official
 
 transitive-accessible field net/minecraft/server/MinecraftServer storageSource Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;
 
@@ -9,21 +9,9 @@ transitive-mutable field net/minecraft/util/profiling/ActiveProfiler WARNING_TIM
 
 transitive-accessible class net/minecraft/server/level/ChunkMap$TrackedEntity
 
-transitive-accessible method net/minecraft/world/level/GameRules register (Ljava/lang/String;Lnet/minecraft/world/level/GameRules$Category;Lnet/minecraft/world/level/GameRules$Type;)Lnet/minecraft/world/level/GameRules$Key;
-
-transitive-accessible method net/minecraft/world/level/GameRules$BooleanValue create (Z)Lnet/minecraft/world/level/GameRules$Type;
-
 transitive-extendable method net/minecraft/world/entity/Entity getBoundingBox ()Lnet/minecraft/world/phys/AABB;
 
-#transitive-accessible class net/minecraft/client/renderer/LevelRenderer$RenderChunkInfo
-
-#transitive-accessible method net/minecraft/client/renderer/LevelRenderer$RenderChunkInfo <init> (Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk;Lnet/minecraft/core/Direction;I)V
-
-transitive-accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection$CompileTask
-
 transitive-extendable class net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator
-
-transitive-accessible class net/minecraft/resources/RegistryDataLoader$Loader
 
 transitive-accessible class net/minecraft/client/gui/screens/worldselection/CreateWorldScreen$MoreTab
 
@@ -36,3 +24,138 @@ transitive-accessible field net/minecraft/client/multiplayer/ClientChunkCache st
 transitive-accessible field net/minecraft/client/multiplayer/ClientChunkCache level Lnet/minecraft/client/multiplayer/ClientLevel;
 
 transitive-accessible class net/minecraft/util/datafix/fixes/ItemStackComponentizationFix$ItemStackData
+
+# level renderer
+accessible field net/minecraft/client/renderer/LevelRenderer featureRenderDispatcher Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;
+mutable field net/minecraft/client/renderer/LevelRenderer featureRenderDispatcher Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;
+accessible field net/minecraft/client/renderer/LevelRenderer submitNodeStorage Lnet/minecraft/client/renderer/SubmitNodeStorage;
+mutable field net/minecraft/client/renderer/LevelRenderer submitNodeStorage Lnet/minecraft/client/renderer/SubmitNodeStorage;
+accessible field net/minecraft/client/renderer/LevelRenderer levelRenderState Lnet/minecraft/client/renderer/state/level/LevelRenderState;
+mutable field net/minecraft/client/renderer/LevelRenderer levelRenderState Lnet/minecraft/client/renderer/state/level/LevelRenderState;
+accessible field net/minecraft/client/renderer/LevelRenderer optionsRenderState Lnet/minecraft/client/renderer/state/OptionsRenderState;
+mutable field net/minecraft/client/renderer/LevelRenderer optionsRenderState Lnet/minecraft/client/renderer/state/OptionsRenderState;
+accessible field net/minecraft/client/renderer/LevelRenderer targets Lnet/minecraft/client/renderer/LevelTargetBundle;
+mutable field net/minecraft/client/renderer/LevelRenderer targets Lnet/minecraft/client/renderer/LevelTargetBundle;
+accessible field net/minecraft/client/renderer/LevelRenderer visibleSections Lit/unimi/dsi/fastutil/objects/ObjectArrayList;
+mutable field net/minecraft/client/renderer/LevelRenderer visibleSections Lit/unimi/dsi/fastutil/objects/ObjectArrayList;
+accessible field net/minecraft/client/renderer/LevelRenderer nearbyVisibleSections Lit/unimi/dsi/fastutil/objects/ObjectArrayList;
+mutable field net/minecraft/client/renderer/LevelRenderer nearbyVisibleSections Lit/unimi/dsi/fastutil/objects/ObjectArrayList;
+accessible field net/minecraft/client/renderer/LevelRenderer cloudRenderer Lnet/minecraft/client/renderer/CloudRenderer;
+mutable field net/minecraft/client/renderer/LevelRenderer cloudRenderer Lnet/minecraft/client/renderer/CloudRenderer;
+accessible field net/minecraft/client/renderer/LevelRenderer worldBorderRenderer Lnet/minecraft/client/renderer/WorldBorderRenderer;
+mutable field net/minecraft/client/renderer/LevelRenderer worldBorderRenderer Lnet/minecraft/client/renderer/WorldBorderRenderer;
+accessible field net/minecraft/client/renderer/LevelRenderer weatherEffectRenderer Lnet/minecraft/client/renderer/WeatherEffectRenderer;
+mutable field net/minecraft/client/renderer/LevelRenderer weatherEffectRenderer Lnet/minecraft/client/renderer/WeatherEffectRenderer;
+accessible field net/minecraft/client/renderer/LevelRenderer currentFrameRendersEntityOutline Z
+accessible field net/minecraft/client/renderer/LevelRenderer viewArea Lnet/minecraft/client/renderer/ViewArea;
+accessible field net/minecraft/client/renderer/LevelRenderer sectionRenderDispatcher Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;
+accessible field net/minecraft/client/renderer/LevelRenderer skyRenderer Lnet/minecraft/client/renderer/SkyRenderer;
+accessible field net/minecraft/client/renderer/LevelRenderer sectionOcclusionGraph Lnet/minecraft/client/renderer/SectionOcclusionGraph;
+accessible field net/minecraft/client/renderer/LevelRenderer textureManager Lnet/minecraft/client/renderer/texture/TextureManager;
+accessible field net/minecraft/client/renderer/LevelRenderer atlasManager Lnet/minecraft/client/resources/model/sprite/AtlasManager;
+
+# level extractor
+accessible field net/minecraft/client/renderer/extract/LevelExtractor levelRenderState Lnet/minecraft/client/renderer/state/level/LevelRenderState;
+mutable field net/minecraft/client/renderer/extract/LevelExtractor levelRenderState Lnet/minecraft/client/renderer/state/level/LevelRenderState;
+accessible field net/minecraft/client/renderer/extract/LevelExtractor level Lnet/minecraft/client/multiplayer/ClientLevel;
+accessible field net/minecraft/client/renderer/extract/LevelExtractor sectionUpdateTracker Lnet/minecraft/client/SectionUpdateTracker;
+accessible field net/minecraft/client/renderer/extract/LevelExtractor shouldResetLevelRenderData Z
+accessible field net/minecraft/client/renderer/extract/LevelExtractor shouldInvalidateCompiledGeometry Z
+accessible field net/minecraft/client/renderer/extract/LevelExtractor lastViewDistance I
+accessible field net/minecraft/client/renderer/extract/LevelExtractor shouldResetSkyRenderer Z
+accessible field net/minecraft/client/renderer/extract/LevelExtractor shouldResetChunkLayerSampler Z
+
+# game renderer
+accessible field net/minecraft/client/renderer/GameRenderer gameRenderState Lnet/minecraft/client/renderer/state/GameRenderState;
+mutable field net/minecraft/client/renderer/GameRenderer gameRenderState Lnet/minecraft/client/renderer/state/GameRenderState;
+accessible field net/minecraft/client/renderer/GameRenderer mainCamera Lnet/minecraft/client/Camera;
+mutable field net/minecraft/client/renderer/GameRenderer mainCamera Lnet/minecraft/client/Camera;
+accessible field net/minecraft/client/renderer/GameRenderer mainRenderTarget Lcom/mojang/blaze3d/pipeline/RenderTarget;
+mutable field net/minecraft/client/renderer/GameRenderer mainRenderTarget Lcom/mojang/blaze3d/pipeline/RenderTarget;
+accessible field net/minecraft/client/renderer/GameRenderer lightmap Lnet/minecraft/client/renderer/Lightmap;
+mutable field net/minecraft/client/renderer/GameRenderer lightmap Lnet/minecraft/client/renderer/Lightmap;
+accessible field net/minecraft/client/renderer/GameRenderer lightmapRenderStateExtractor Lnet/minecraft/client/renderer/LightmapRenderStateExtractor;
+mutable field net/minecraft/client/renderer/GameRenderer lightmapRenderStateExtractor Lnet/minecraft/client/renderer/LightmapRenderStateExtractor;
+accessible field net/minecraft/client/renderer/GameRenderer featureRenderDispatcher Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;
+mutable field net/minecraft/client/renderer/GameRenderer featureRenderDispatcher Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;
+accessible field net/minecraft/client/renderer/GameRenderer globalSettingsUniform Lnet/minecraft/client/renderer/GlobalSettingsUniform;
+mutable field net/minecraft/client/renderer/GameRenderer globalSettingsUniform Lnet/minecraft/client/renderer/GlobalSettingsUniform;
+accessible field net/minecraft/client/renderer/GameRenderer levelProjectionMatrixBuffer Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;
+mutable field net/minecraft/client/renderer/GameRenderer levelProjectionMatrixBuffer Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;
+accessible field net/minecraft/client/renderer/GameRenderer lighting Lcom/mojang/blaze3d/platform/Lighting;
+mutable field net/minecraft/client/renderer/GameRenderer lighting Lcom/mojang/blaze3d/platform/Lighting;
+accessible field net/minecraft/client/renderer/GameRenderer fogRenderer Lnet/minecraft/client/renderer/fog/FogRenderer;
+accessible method net/minecraft/client/renderer/GameRenderer extractWindow ()V
+accessible method net/minecraft/client/renderer/GameRenderer extractCamera (Lnet/minecraft/client/DeltaTracker;F)V
+
+# client
+mutable field net/minecraft/client/Minecraft levelRenderer Lnet/minecraft/client/renderer/LevelRenderer;
+mutable field net/minecraft/client/Minecraft levelExtractor Lnet/minecraft/client/renderer/extract/LevelExtractor;
+accessible field net/minecraft/client/particle/ParticleEngine level Lnet/minecraft/client/multiplayer/ClientLevel;
+accessible field com/mojang/blaze3d/systems/RenderSystem modelViewStack Lorg/joml/Matrix4fStack;
+mutable field com/mojang/blaze3d/systems/RenderSystem modelViewStack Lorg/joml/Matrix4fStack;
+
+# camera
+accessible field net/minecraft/client/Camera initialized Z
+accessible field net/minecraft/client/Camera level Lnet/minecraft/world/level/Level;
+accessible field net/minecraft/client/Camera entity Lnet/minecraft/world/entity/Entity;
+accessible field net/minecraft/client/Camera forwards Lorg/joml/Vector3f;
+accessible field net/minecraft/client/Camera panoramicForwards Lorg/joml/Vector3f;
+accessible field net/minecraft/client/Camera up Lorg/joml/Vector3f;
+accessible field net/minecraft/client/Camera left Lorg/joml/Vector3f;
+accessible field net/minecraft/client/Camera xRot F
+accessible field net/minecraft/client/Camera yRot F
+accessible field net/minecraft/client/Camera rotation Lorg/joml/Quaternionf;
+accessible field net/minecraft/client/Camera detached Z
+accessible field net/minecraft/client/Camera eyeHeight F
+accessible field net/minecraft/client/Camera eyeHeightOld F
+accessible field net/minecraft/client/Camera projection Lnet/minecraft/client/renderer/Projection;
+accessible field net/minecraft/client/Camera cullFrustum Lnet/minecraft/client/renderer/culling/Frustum;
+accessible field net/minecraft/client/Camera capturedFrustum Lnet/minecraft/client/renderer/culling/Frustum;
+accessible field net/minecraft/client/Camera matrixPropertiesDirty I
+accessible field net/minecraft/client/Camera fovModifier F
+accessible field net/minecraft/client/Camera oldFovModifier F
+accessible field net/minecraft/client/Camera fov F
+accessible field net/minecraft/client/Camera hudFov F
+accessible field net/minecraft/client/Camera fogType Lnet/minecraft/world/level/material/FogType;
+accessible field net/minecraft/client/Camera depthFar F
+accessible field net/minecraft/client/Camera isPanoramicMode Z
+accessible field net/minecraft/client/Camera cachedViewRotMatrix Lorg/joml/Matrix4f;
+accessible field net/minecraft/client/Camera DIRTY_VIEW_ROT_PROJ I
+accessible method net/minecraft/client/Camera setPosition (DDD)V
+accessible method net/minecraft/client/Camera setPosition (Lnet/minecraft/world/phys/Vec3;)V
+accessible method net/minecraft/client/Camera alignWithEntity (F)V
+accessible method net/minecraft/client/Camera prepareCullFrustum ()V
+accessible method net/minecraft/client/Camera calculateFogType ()Lnet/minecraft/world/level/material/FogType;
+
+# section compiling and visibility
+accessible method net/minecraft/client/renderer/chunk/SectionRenderDispatcher runTask ()V
+accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher executor Lnet/minecraft/TracingExecutor;
+accessible class net/minecraft/client/renderer/SectionOcclusionGraph$GraphState
+accessible field net/minecraft/client/renderer/SectionOcclusionGraph$GraphState sectionsToPropagateFrom Ljava/util/concurrent/BlockingQueue;
+accessible field net/minecraft/client/renderer/SectionOcclusionGraph currentGraph Ljava/util/concurrent/atomic/AtomicReference;
+accessible field net/minecraft/client/renderer/SectionOcclusionGraph fullUpdateTask Ljava/util/concurrent/Future;
+accessible field net/minecraft/client/renderer/SectionOcclusionGraph viewArea Lnet/minecraft/client/renderer/ViewArea;
+accessible method net/minecraft/client/SectionUpdateTracker$SectionDirtyState <init> (ZZJ)V
+
+# clouds and fog
+accessible field net/minecraft/client/renderer/CloudRenderer texture Lnet/minecraft/client/renderer/CloudRenderer$TextureData;
+accessible field net/minecraft/client/renderer/CloudRenderer needsRebuild Z
+accessible field net/minecraft/client/renderer/fog/FogRenderer FOG_ENVIRONMENTS Ljava/util/List;
+accessible field net/minecraft/client/renderer/fog/environment/AtmosphericFogEnvironment rainFogMultiplier F
+
+# item picking through portals
+accessible method net/minecraft/server/network/ServerGamePacketListenerImpl addBlockDataToItem (Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/item/ItemStack;)V
+accessible method net/minecraft/server/network/ServerGamePacketListenerImpl tryPickItem (Lnet/minecraft/world/item/ItemStack;)V
+
+# terrain generation of alternate dimensions
+accessible method net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator chunkVolume (Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/levelgen/NoiseSettings;)Lnet/minecraft/world/level/levelgen/densityfunction/DensityVolume;
+accessible method net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator chunkSamplerFields (Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/levelgen/blending/Blender;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/levelgen/densityfunction/DensityVolume;)Lnet/minecraft/util/context/ContextMap;
+accessible method net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator generateCarvingMask (Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/levelgen/blending/Blender;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/server/level/WorldGenRegion;Lnet/minecraft/world/level/biome/NoiseBiomeResolver;Lnet/minecraft/world/level/LevelHeightAccessor;Lnet/minecraft/world/level/levelgen/VerticalAnchor$Context;)Lnet/minecraft/world/level/chunk/CarvingMask;
+accessible field net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator globalFluidPicker Ljava/util/function/Supplier;
+accessible field net/minecraft/world/level/levelgen/NoiseColumn surfaceGradientX I
+accessible field net/minecraft/world/level/levelgen/NoiseColumn surfaceGradientZ I
+
+# drawing framebuffer in gui
+accessible method net/minecraft/client/gui/GuiGraphicsExtractor innerBlit (Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIIIFFFFI)V
+accessible method net/minecraft/client/gui/GuiGraphicsExtractor innerBlit (Lnet/minecraft/client/gui/GuiPipeline;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuSampler;IIIIFFFFI)V

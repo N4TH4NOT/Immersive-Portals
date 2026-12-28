@@ -1,62 +1,69 @@
 package qouteall.imm_ptl.core.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.resources.ResourceLocation;
-import qouteall.imm_ptl.core.IPCGlobal;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.mc_utils.WireRenderingHelper;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 
 @Environment(EnvType.CLIENT)
-public class PortalEntityRenderer extends EntityRenderer<Portal> {
+public class PortalEntityRenderer extends EntityRenderer<Portal, PortalEntityRenderer.PortalRenderState> {
+    
+    public static class PortalRenderState extends EntityRenderState {
+        public @Nullable Portal portal;
+        public @Nullable OverlayRendering.OverlayRenderState overlay;
+    }
     
     public PortalEntityRenderer(EntityRendererProvider.Context context) {
         super(context);
     }
     
     @Override
-    public void render(
-        Portal portal,
-        float yaw,
-        float partialTick,
-        PoseStack matrixStack,
-        MultiBufferSource bufferSource,
-        int light
-    ) {
-        
-        IPCGlobal.renderer.renderPortalInEntityRenderer(portal);
-        
-        if (OverlayRendering.shouldRenderOverlay(portal)) {
-            OverlayRendering.onRenderPortalEntity(portal, matrixStack, bufferSource);
-        }
-    
-        if (IPGlobal.debugRenderPortalShapeMesh && !PortalRendering.isRendering()) {
-            VertexConsumer lineVertexConsumer = bufferSource.getBuffer(RenderType.lines());
-            WireRenderingHelper.renderPortalShapeMeshDebug(
-                matrixStack, lineVertexConsumer, portal
-            );
-        }
-        
-        super.render(portal, yaw, partialTick, matrixStack, bufferSource, light);
+    public PortalRenderState createRenderState() {
+        return new PortalRenderState();
     }
     
     @Override
-    public ResourceLocation getTextureLocation(Portal portal) {
-//        if (portal instanceof BreakablePortalEntity) {
-//            if (((BreakablePortalEntity) portal).overlayBlockState != null) {
-//                return SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE;
-//            }
-//        }
-        return null;
+    public void extractRenderState(Portal portal, PortalRenderState state, float partialTick) {
+        super.extractRenderState(portal, state, partialTick);
+        
+        state.portal = portal;
+        state.overlay = OverlayRendering.shouldRenderOverlay(portal) ?
+            OverlayRendering.extractOverlay(portal) : null;
     }
     
-    
+    @Override
+    public void submit(
+        PortalRenderState state, PoseStack matrixStack,
+        SubmitNodeCollector submitNodeCollector, CameraRenderState cameraState
+    ) {
+        if (state.overlay != null) {
+            OverlayRendering.submitOverlay(state.overlay, matrixStack, submitNodeCollector);
+        }
+        
+        Portal portal = state.portal;
+        if (portal != null && IPGlobal.debugRenderPortalShapeMesh && !PortalRendering.isRendering()) {
+            submitNodeCollector.submitCustomGeometry(
+                matrixStack, RenderTypes.linesTranslucent(),
+                (pose, vertexConsumer) -> {
+                    PoseStack newMatrixStack = new PoseStack();
+                    newMatrixStack.last().set(pose);
+                    WireRenderingHelper.renderPortalShapeMeshDebug(
+                        newMatrixStack, vertexConsumer, portal
+                    );
+                }
+            );
+        }
+        
+        super.submit(state, matrixStack, submitNodeCollector, cameraState);
+    }
 }

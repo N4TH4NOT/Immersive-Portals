@@ -1,6 +1,7 @@
 package qouteall.imm_ptl.core.mixin.client.sync;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -16,11 +17,13 @@ public class MixinServerBoundMovePlayerPacket {
         method = "<init>",
         at = @At("RETURN")
     )
-    private void onConstruct(
-        double x, double y, double z, float yaw, float pitch, boolean onGround,
-        boolean changePosition, boolean changeLook, CallbackInfo ci
-    ) {
-        ResourceKey<Level> dimension = Minecraft.getInstance().player.level().dimension();
+    private void onConstruct(CallbackInfo ci) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null) {
+            // the integrated server can also construct it
+            return;
+        }
+        ResourceKey<Level> dimension = player.level().dimension();
         ((IEPlayerMoveC2SPacket) this).ip_setPlayerDimension(dimension);
     }
 }

@@ -5,6 +5,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.fabricmc.fabric.impl.attachment.AttachmentTargetImpl;
 import net.fabricmc.fabric.impl.attachment.sync.AttachmentChange;
+import net.fabricmc.fabric.impl.attachment.sync.AttachmentSync;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchStartPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -16,7 +17,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.PlayerChunkSender;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.apache.commons.lang3.Validate;
@@ -110,7 +110,7 @@ public class PlayerChunkLoading {
         }
         
         ServerGamePacketListenerImpl connection = serverPlayer.connection;
-        MinecraftServer server = serverPlayer.server;
+        MinecraftServer server = serverPlayer.level().getServer();
         
         int maxSendNum = (int) Math.floor(batchQuota);
         Validate.isTrue(maxSendNum != 0);
@@ -140,7 +140,7 @@ public class PlayerChunkLoading {
                 if (world == null) {
                     LOGGER.error(
                         "Missing dimension when flushing pending loading {}",
-                        record.dimension.location()
+                        record.dimension.identifier()
                     );
                     return true;
                 }
@@ -222,7 +222,7 @@ public class PlayerChunkLoading {
         ((AttachmentTargetImpl) chunk).fabric_computeInitialSyncChanges(player, changes::add);
         
         if (!changes.isEmpty()) {
-            AttachmentChange.partitionAndSendPackets(changes, player);
+            AttachmentSync.trySync(changes, player);
         }
     }
     
@@ -233,7 +233,7 @@ public class PlayerChunkLoading {
     public void onChunkBatchReceivedByClient(float clientDesiredChunkPerTick) {
         --this.unacknowledgedBatches;
         this.desiredChunksPerTick = Double.isNaN((double) clientDesiredChunkPerTick) ?
-            0.01F : Mth.clamp(clientDesiredChunkPerTick, 0.01F, 64.0F);
+            0.01F : Math.clamp(clientDesiredChunkPerTick, 0.01F, 64.0F);
         if (this.unacknowledgedBatches == 0) {
             this.batchQuota = 1.0F;
         }

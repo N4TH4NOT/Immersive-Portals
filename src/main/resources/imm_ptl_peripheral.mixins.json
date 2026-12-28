@@ -1,10 +1,9 @@
 {
   "required": true,
   "package": "qouteall.imm_ptl.peripheral.mixin",
-  "compatibilityLevel": "JAVA_17",
+  "compatibilityLevel": "JAVA_25",
   "plugin": "qouteall.imm_ptl.peripheral.IPPeripheralMixinPlugin",
   "mixins": [
-    "common.alternate_dimension.IEChunkAccess_AlternateDim",
     "common.alternate_dimension.IEChunkGenerator_AlternateDim",
     "common.alternate_dimension.IENoiseGeneratorSettings",
     "common.alternate_dimension.IENoiseRouterData",
@@ -16,13 +15,12 @@
     "common.nether_portal.MixinFlintAndSteelItem_CVB"
   ],
   "client": [
-    "client.MixinBossHealthOverlay_CVB",
-    "client.MixinSplashManager_CVB",
-    "client.alternate_dimension.MixinClientLevelData_CVB",
     "client.alternate_dimension.MixinFogRenderer_A_CVB",
     "client.dim_stack.MixinCreateWorldScreen_CVB",
     "client.dim_stack.MixinCreateWorldScreenMoreTab_CVB",
-    "client.portal_wand.MixinDebugRenderer",
+    "client.MixinBossHealthOverlay_CVB",
+    "client.MixinSplashManager_CVB",
+    "client.portal_wand.MixinLevelRenderer_PortalWand",
     "client.portal_wand.MixinMinecraft_PortalWand"
   ],
   "injectors": {

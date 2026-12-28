@@ -1,19 +1,21 @@
 package qouteall.imm_ptl.core.miscellaneous;
 
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ImageWidget;
 import net.minecraft.client.gui.components.MultiLineTextWidget;
 import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
 
 public class IPortalInitialScreen extends Screen {
     private static final int PAGE_NUM = 4;
+    private static final int PAGE_NUMBER_WIDTH = 50;
     
     private final Runnable onClose;
     
@@ -32,15 +34,12 @@ public class IPortalInitialScreen extends Screen {
         super(Component.empty());
         this.onClose = onClose;
         
-        this.minecraft = Minecraft.getInstance();
-        this.font = minecraft.font;
-        
         prevButton = Button.builder(
             Component.translatable("iportal.initial_screen.prev"),
             button -> onPrevious()
         ).build();
         
-        pageNumberWidget = new StringWidget(
+        pageNumberWidget = new CenteredStringWidget(
             Component.empty(),
             font
         );
@@ -52,14 +51,14 @@ public class IPortalInitialScreen extends Screen {
         
         iconWidget = ImageWidget.texture(
             30, 30,
-            ResourceLocation.fromNamespaceAndPath("immersive_portals", "icon.png"),
+            Identifier.fromNamespaceAndPath("immersive_portals", "icon.png"),
             30, 30
         );
         
         titleWidget = new StringWidget(
             Component.translatable("iportal.initial_screen.title"),
             font
-        ).alignCenter();
+        );
         
         contentWidget = new MultiLineTextWidget(
             Component.empty(),
@@ -91,11 +90,13 @@ public class IPortalInitialScreen extends Screen {
     private void updateUiStatus(int newPageIndex) {
         this.currentPageIndex = newPageIndex;
         
-        prevButton.visible = newPageIndex > 0;
+        prevButton.setVisible(newPageIndex > 0);
         
         pageNumberWidget.setMessage(
             Component.literal("%d / %d".formatted(newPageIndex + 1, PAGE_NUM))
         );
+        // changing the message also changes the width
+        pageNumberWidget.setWidth(PAGE_NUMBER_WIDTH);
         
         contentWidget.setMessage(
             Component.translatable(
@@ -112,9 +113,8 @@ public class IPortalInitialScreen extends Screen {
     @Override
     public void init() {
         contentWidget.setMaxWidth(this.width - 40);
-        pageNumberWidget.setWidth(50);
+        pageNumberWidget.setWidth(PAGE_NUMBER_WIDTH);
         pageNumberWidget.setHeight(iKnowButton.getHeight());
-        pageNumberWidget.alignCenter();
         titleWidget.setHeight(iconWidget.getHeight());
         
         addRenderableWidget(prevButton);
@@ -143,5 +143,25 @@ public class IPortalInitialScreen extends Screen {
         layout.arrangeElements();
         
         updateUiStatus(currentPageIndex);
+    }
+    
+    /**
+     * {@link StringWidget} is always left-aligned.
+     */
+    private static class CenteredStringWidget extends StringWidget {
+        public CenteredStringWidget(Component message, Font font) {
+            super(message, font);
+        }
+        
+        @Override
+        public void visitLines(ActiveTextCollector output) {
+            Component message = getMessage();
+            Font font = getFont();
+            output.accept(
+                getX() + (getWidth() - font.width(message)) / 2,
+                getY() + (getHeight() - font.lineHeight) / 2,
+                message
+            );
+        }
     }
 }

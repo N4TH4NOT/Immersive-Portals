@@ -1,33 +1,37 @@
 package qouteall.imm_ptl.peripheral.mixin.client;
 
 import net.minecraft.client.resources.SplashManager;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.util.profiling.ProfilerFiller;
-import org.spongepowered.asm.mixin.Final;
+import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Mixin(SplashManager.class)
-public class MixinSplashManager_CVB {
+public abstract class MixinSplashManager_CVB {
     @Shadow
-    @Final
-    private List<String> splashes;
+    private List<Component> splashes;
+    
+    @Shadow
+    private static Component literalSplash(String text) {
+        throw new RuntimeException();
+    }
     
     @Inject(method = "apply(Ljava/util/List;Lnet/minecraft/server/packs/resources/ResourceManager;Lnet/minecraft/util/profiling/ProfilerFiller;)V", at = @At("RETURN"))
-    private void onApply(
-        List<String> list, ResourceManager resourceManager, ProfilerFiller profiler, CallbackInfo ci
-    ) {
-        if (splashes.remove("Euclidian!")) {
-            splashes.add("Non-Euclidian!");
+    private void onApply(CallbackInfo ci) {
+        // the vanilla list is immutable
+        List<Component> newSplashes = new ArrayList<>(splashes);
+        if (newSplashes.remove(literalSplash("Euclidian!"))) {
+            newSplashes.add(literalSplash("Non-Euclidian!"));
         }
-        if (splashes.remove("Slow acting portals!")) {
-            splashes.add("Fast acting portals!");
-            splashes.add("Immersive Portals!");
+        if (newSplashes.remove(literalSplash("Slow acting portals!"))) {
+            newSplashes.add(literalSplash("Fast acting portals!"));
+            newSplashes.add(literalSplash("Immersive Portals!"));
         }
+        splashes = newSplashes;
     }
 }

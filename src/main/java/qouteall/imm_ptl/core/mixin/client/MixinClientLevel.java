@@ -1,11 +1,15 @@
 package qouteall.imm_ptl.core.mixin.client;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import net.minecraft.client.ClientClockManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.prediction.BlockStatePredictionHandler;
-import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.TickRateManager;
@@ -14,6 +18,7 @@ import net.minecraft.world.level.chunk.EmptyLevelChunk;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.entity.EntityTickList;
+import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,7 +38,6 @@ import qouteall.q_misc_util.my_util.LimitedLogger;
 
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 @Mixin(ClientLevel.class)
 public abstract class MixinClientLevel implements IEClientWorld {
@@ -62,17 +66,17 @@ public abstract class MixinClientLevel implements IEClientWorld {
     @Mutable
     @Shadow
     @Final
-    private LevelRenderer levelRenderer;
+    private LevelExtractor levelExtractor;
     
     @Shadow
     @Final
     private EntityTickList tickingEntities;
     
     @Shadow
-    protected abstract Map<String, MapItemSavedData> getAllMapData();
+    protected abstract Map<MapId, MapItemSavedData> getAllMapData();
     
     @Shadow
-    protected abstract void addMapData(Map<String, MapItemSavedData> map);
+    protected abstract void addMapData(Map<MapId, MapItemSavedData> map);
     
     @Shadow
     @Final
@@ -100,8 +104,8 @@ public abstract class MixinClientLevel implements IEClientWorld {
     )
     void onConstructed(
         ClientPacketListener clientPacketListener, ClientLevel.ClientLevelData clientLevelData,
-        ResourceKey resourceKey, Holder holder, int loadDistance, int j, Supplier supplier,
-        LevelRenderer levelRenderer, boolean bl, long l, CallbackInfo ci
+        ResourceKey resourceKey, Holder holder, int loadDistance, int j,
+        LevelExtractor levelExtractor, int seaLevel, CallbackInfo ci
     ) {
         ClientLevel clientWorld = (ClientLevel) (Object) this;
         ClientChunkCache myClientChunkManager =
@@ -147,7 +151,7 @@ public abstract class MixinClientLevel implements IEClientWorld {
     @Inject(method = "Lnet/minecraft/client/multiplayer/ClientLevel;toString()Ljava/lang/String;", at = @At("HEAD"), cancellable = true)
     private void onToString(CallbackInfoReturnable<String> cir) {
         ClientLevel this_ = (ClientLevel) (Object) this;
-        cir.setReturnValue("ClientWorld " + this_.dimension().location());
+        cir.setReturnValue("ClientWorld " + this_.dimension().identifier());
     }
     
     @Inject(
@@ -159,9 +163,47 @@ public abstract class MixinClientLevel implements IEClientWorld {
         ((IEEntity) entity).ip_tickCollidingPortal();
     }
     
+    /**
+     * The clocks are shared between dimensions.
+     * They are ticked by the dimension that the player is in.
+     */
+    @WrapWithCondition(
+        method = "tickTime",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/ClientClockManager;tick(J)V"
+        )
+    )
+    private boolean shouldTickClockManager(ClientClockManager instance, long gameTime) {
+        return !ClientWorldLoader.isClientRemoteTicking;
+    }
+    
+    /**
+     * It uses the position of the player camera.
+     * The player should not hear the rain in another dimension.
+     */
+    @Inject(method = "tickWeatherEffects", at = @At("HEAD"), cancellable = true)
+    private void onTickWeatherEffects(CallbackInfo ci) {
+        if (ClientWorldLoader.isClientRemoteTicking) {
+            ci.cancel();
+        }
+    }
+    
+    // the player should not hear the end flash when not being in the end
+    @WrapWithCondition(
+        method = "tick",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/sounds/SoundManager;playDelayed(Lnet/minecraft/client/resources/sounds/SoundInstance;I)V"
+        )
+    )
+    private boolean shouldPlayEndFlashSound(SoundManager instance, SoundInstance sound, int delay) {
+        return !ClientWorldLoader.isClientRemoteTicking;
+    }
+    
     @Override
     public void ip_resetWorldRendererRef() {
-        levelRenderer = null;
+        levelExtractor = null;
     }
     
     @Override
@@ -170,12 +212,12 @@ public abstract class MixinClientLevel implements IEClientWorld {
     }
     
     @Override
-    public Map<String, MapItemSavedData> ip_getAllMapData() {
+    public Map<MapId, MapItemSavedData> ip_getAllMapData() {
         return getAllMapData();
     }
     
     @Override
-    public void ip_addMapData(Map<String, MapItemSavedData> map) {
+    public void ip_addMapData(Map<MapId, MapItemSavedData> map) {
         addMapData(map);
     }
     

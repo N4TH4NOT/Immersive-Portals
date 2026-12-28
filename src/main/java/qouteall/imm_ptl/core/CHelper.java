@@ -1,9 +1,11 @@
 package qouteall.imm_ptl.core;
 
+import com.mojang.blaze3d.Blaze3D;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -11,14 +13,13 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL32;
 import org.slf4j.Logger;
 import qouteall.imm_ptl.core.ducks.IEClientWorld;
 import qouteall.imm_ptl.core.platform_specific.O_O;
@@ -27,7 +28,6 @@ import qouteall.imm_ptl.core.portal.animation.StableClientTimer;
 import qouteall.q_misc_util.Helper;
 
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -44,7 +44,7 @@ public class CHelper {
     
     public static PlayerInfo getClientPlayerListEntry() {
         return Minecraft.getInstance().getConnection().getPlayerInfo(
-            Minecraft.getInstance().player.getGameProfile().getId()
+            Minecraft.getInstance().player.getGameProfile().id()
         );
     }
     
@@ -77,6 +77,12 @@ public class CHelper {
     }
     
     public static void doCheckGlError() {
+        GpuDevice device = RenderSystem.tryGetDevice();
+        if (device == null || !device.getDeviceInfo().backendName().equals("OpenGL")) {
+            // the OpenGL functions are not available in other backends
+            return;
+        }
+        
         int errorCode = GL11.glGetError();
         if (errorCode != GL_NO_ERROR) {
             Helper.err("OpenGL Error" + errorCode);
@@ -91,7 +97,7 @@ public class CHelper {
     }
     
     public static void printChat(Component text) {
-        Minecraft.getInstance().gui.getChat().addMessage(text);
+        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(text);
     }
     
     public static void openLinkConfirmScreen(
@@ -99,24 +105,20 @@ public class CHelper {
         String link
     ) {
         Minecraft client = Minecraft.getInstance();
-        client.setScreen(new ConfirmLinkScreen(
+        URI uri = URI.create(link);
+        client.gui.setScreen(new ConfirmLinkScreen(
             (result) -> {
                 if (result) {
-                    try {
-                        Util.getPlatform().openUri(new URI(link));
-                    }
-                    catch (URISyntaxException e) {
-                        e.printStackTrace();
-                    }
+                    Blaze3D.openUri(uri);
                 }
-                client.setScreen(parent);
+                client.gui.setScreen(parent);
             },
-            link, true
+            uri, true
         ));
     }
     
     public static Vec3 getCurrentCameraPos() {
-        return Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        return Minecraft.getInstance().gameRenderer.mainCamera().position();
     }
     
     public static Iterable<Entity> getWorldEntityList(Level world) {
@@ -135,28 +137,16 @@ public class CHelper {
         ) / (double) unitTicks;
     }
     
-    public static void disableDepthClamp() {
-        if (IPGlobal.enableClippingMechanism) {
-            GL11.glDisable(GL32.GL_DEPTH_CLAMP);
-        }
-    }
-    
-    public static void enableDepthClamp() {
-        if (IPGlobal.enableClippingMechanism) {
-            GL11.glEnable(GL32.GL_DEPTH_CLAMP);
-        }
-    }
-    
     /**
      * Get `modid/textures/dimension/dimension_id.png` first.
      * If missing, then try to get the mod icon.
      * If still missing, return null.
      */
     @Nullable
-    public static ResourceLocation getDimensionIconPath(ResourceKey<Level> dimension) {
-        ResourceLocation dimensionId = dimension.location();
+    public static Identifier getDimensionIconPath(ResourceKey<Level> dimension) {
+        Identifier dimensionId = dimension.identifier();
         
-        ResourceLocation dimIconPath = ResourceLocation.fromNamespaceAndPath(
+        Identifier dimIconPath = Identifier.fromNamespaceAndPath(
             dimensionId.getNamespace(),
             "textures/dimension/" + dimensionId.getPath() + ".png"
         );
@@ -166,13 +156,13 @@ public class CHelper {
         if (resource.isEmpty()) {
             LOGGER.info("Cannot load texture {}", dimIconPath);
             
-            ResourceLocation modIconLocation = O_O.getModIconLocation(dimensionId.getNamespace());
+            Identifier modIconLocation = O_O.getModIconLocation(dimensionId.getNamespace());
             
             if (modIconLocation == null) {
                 return null;
             }
             
-            ResourceLocation modIconPath = McHelper.newResourceLocation(
+            Identifier modIconPath = McHelper.newIdentifier(
                 modIconLocation.getNamespace(),
                 modIconLocation.getPath()
             );

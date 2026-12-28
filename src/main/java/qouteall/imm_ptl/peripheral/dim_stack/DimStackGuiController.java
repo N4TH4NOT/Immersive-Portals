@@ -102,7 +102,7 @@ public class DimStackGuiController {
         
         Validate.isTrue(index >= 0 && index <= model.dimStackInfo.entries.size());
         model.dimStackInfo.entries.add(index, entry);
-        view.dimListWidget.children().add(index, view.createDimEntryWidget(entry));
+        view.dimListWidget.insertEntry(index, view.createDimEntryWidget(entry));
         updateViewState();
         return true;
     }
@@ -116,7 +116,7 @@ public class DimStackGuiController {
         int currentIndex = index;
         for (DimStackEntry entry : entriesToAdd) {
             model.dimStackInfo.entries.add(currentIndex, entry);
-            view.dimListWidget.children().add(currentIndex, view.createDimEntryWidget(entry));
+            view.dimListWidget.insertEntry(currentIndex, view.createDimEntryWidget(entry));
             currentIndex++;
         }
         updateViewState();
@@ -125,13 +125,13 @@ public class DimStackGuiController {
     public void removeEntry(int index) {
         Validate.isTrue(index >= 0 && index < model.dimStackInfo.entries.size());
         model.dimStackInfo.entries.remove(index);
-        view.dimListWidget.children().remove(index);
+        view.dimListWidget.removeEntry(index);
         updateViewState();
     }
     
     public void clear() {
         model.dimStackInfo.entries.clear();
-        view.dimListWidget.children().clear();
+        view.dimListWidget.clearEntries();
         updateViewState();
     }
     
@@ -147,7 +147,7 @@ public class DimStackGuiController {
         }
     
         DimEntryWidget newWidget = view.createDimEntryWidget(newEntry);
-        view.dimListWidget.children().set(index, newWidget);
+        view.dimListWidget.setEntry(index, newWidget);
         view.dimListWidget.setSelected(newWidget);
         updateViewState();
     }
@@ -157,7 +157,7 @@ public class DimStackGuiController {
         Validate.isTrue(mouseOver >= 0 && mouseOver < model.dimStackInfo.entries.size());
         
         Helper.swapListElement(model.dimStackInfo.entries, selected, mouseOver);
-        Helper.swapListElement(view.dimListWidget.children(), selected, mouseOver);
+        view.dimListWidget.swapEntries(selected, mouseOver);
         
         updateViewState();
         view.dimListWidget.setSelected(view.dimListWidget.children().get(mouseOver));
@@ -205,9 +205,9 @@ public class DimStackGuiController {
     }
     
     private void showConflictingAlert() {
-        Minecraft.getInstance().setScreen(new AlertScreen(
+        Minecraft.getInstance().gui.setScreen(new AlertScreen(
             () -> {
-                Minecraft.getInstance().setScreen(view);
+                Minecraft.getInstance().gui.setScreen(view);
             },
             Component.translatable("imm_ptl.conflicting_dim_stack")
                 .withStyle(ChatFormatting.RED),
@@ -247,9 +247,9 @@ public class DimStackGuiController {
         else {
             DimStackManagement.setDimStackPreset(model.getResult());
             
-            Minecraft.getInstance().setScreen(new AlertScreen(
+            Minecraft.getInstance().gui.setScreen(new AlertScreen(
                 () -> {
-                    Minecraft.getInstance().setScreen(view);
+                    Minecraft.getInstance().gui.setScreen(view);
                 },
                 Component.literal(""),
                 Component.translatable("imm_ptl.dim_stack_default_updated")

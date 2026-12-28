@@ -8,8 +8,7 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.Ticket;
-import net.minecraft.util.SortedArraySet;
+import net.minecraft.world.level.TicketStorage;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -30,7 +29,8 @@ public abstract class MixinDistanceManager implements IEDistanceManager {
     private Long2ObjectMap<ObjectSet<ServerPlayer>> playersPerChunk;
     
     @Shadow
-    protected abstract SortedArraySet<Ticket<?>> getTickets(long position);
+    @Final
+    private TicketStorage ticketStorage;
     
     // avoid NPE
     @Inject(method = "Lnet/minecraft/server/level/DistanceManager;removePlayer(Lnet/minecraft/core/SectionPos;Lnet/minecraft/server/level/ServerPlayer;)V", at = @At("HEAD"))
@@ -39,7 +39,7 @@ public abstract class MixinDistanceManager implements IEDistanceManager {
         ServerPlayer serverPlayer,
         CallbackInfo ci
     ) {
-        long chunkPos = sectionPos.chunk().toLong();
+        long chunkPos = sectionPos.chunk().pack();
         playersPerChunk.computeIfAbsent(chunkPos, k -> new ObjectOpenHashSet<>());
     }
     
@@ -55,7 +55,7 @@ public abstract class MixinDistanceManager implements IEDistanceManager {
     }
     
     @Override
-    public SortedArraySet<Ticket<?>> portal_getTicketSet(long chunkPos) {
-        return getTickets(chunkPos);
+    public TicketStorage ip_getTicketStorage() {
+        return ticketStorage;
     }
 }

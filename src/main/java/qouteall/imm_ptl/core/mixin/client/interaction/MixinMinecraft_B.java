@@ -8,13 +8,12 @@ import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
 
 @Mixin(Minecraft.class)
 public abstract class MixinMinecraft_B {
     @Shadow
-    protected abstract void pickBlock();
+    private void pickBlockOrEntity() {}
     
     @Shadow
     public ClientLevel level;
@@ -104,25 +103,19 @@ public abstract class MixinMinecraft_B {
         method = "handleKeybinds",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/Minecraft;pickBlock()V"
+            target = "Lnet/minecraft/client/Minecraft;pickBlockOrEntity()V"
         )
     )
     private void wrapPickBlock(Minecraft instance, Operation<Void> original) {
         if (BlockManipulationClient.isPointingToPortal()) {
-            ClientLevel remoteWorld = ClientWorldLoader.getWorld(BlockManipulationClient.remotePointedDim);
-            ClientLevel oldWorld = this.level;
-            HitResult oldTarget = this.hitResult;
-            
-            level = remoteWorld;
-            hitResult = BlockManipulationClient.remoteHitResult;
-            
-            try {
-                original.call(instance);
-            }
-            finally {
-                level = oldWorld;
-                hitResult = oldTarget;
-            }
+            // the block picking packet has to be redirected, see MixinMultiPlayerGameMode
+            BlockManipulationClient.withSwitchedContext(
+                () -> {
+                    original.call(instance);
+                    return null;
+                },
+                false
+            );
         }
         else {
             original.call(instance);

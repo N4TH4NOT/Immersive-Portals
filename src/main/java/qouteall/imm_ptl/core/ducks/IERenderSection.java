@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.ducks;
 
+import net.minecraft.client.SectionUpdateTracker;
+
 public interface IERenderSection {
     void portal_fullyReset();
     
@@ -7,6 +9,5 @@ public interface IERenderSection {
     
     void portal_setMark(long arg);
     
-    void portal_setIndex(int arg);
-    
+    SectionUpdateTracker.SectionDirtyState ip_getDirtyState();
 }

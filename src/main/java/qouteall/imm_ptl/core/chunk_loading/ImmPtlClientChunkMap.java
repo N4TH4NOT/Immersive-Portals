@@ -8,7 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
@@ -23,7 +22,6 @@ import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumInterface;
-import qouteall.imm_ptl.core.ducks.IEMinecraftClient;
 import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
 import qouteall.imm_ptl.core.platform_specific.O_O;
 import qouteall.q_misc_util.my_util.SignalArged;
@@ -61,7 +59,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         super(clientWorld, 1);
         // the chunk array is unused. make it small by passing 1 as load distance to super constructor
         
-        mainThread = ((IEMinecraftClient) Minecraft.getInstance()).ip_getRunningThread();
+        mainThread = Minecraft.getInstance().getRunningThread();
     }
     
     @Override
@@ -70,15 +68,17 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         
 //        LOGGER.info("unload {} {}", level, chunkPos);
         
-        LevelChunk chunk = chunkMapForMainThread.get(chunkPos.toLong());
+        LevelChunk chunk = chunkMapForMainThread.get(chunkPos.pack());
         if (chunk != null) {
             modifyChunkMap(chunkMap -> {
-                chunkMap.remove(chunkPos.toLong());
+                chunkMap.remove(chunkPos.pack());
             });
+            
+            onChunkRemoved(chunk);
             
             O_O.postClientChunkUnloadEvent(chunk);
             this.level.unload(chunk);
-            SodiumInterface.invoker.onClientChunkUnloaded(level, chunkPos.x, chunkPos.z);
+            SodiumInterface.invoker.onClientChunkUnloaded(level, chunkPos.x(), chunkPos.z());
             clientChunkUnloadSignal.emit(chunk);
         }
     }
@@ -105,7 +105,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     @Override
     public LevelChunk getChunk(int x, int z, ChunkStatus chunkStatus, boolean create) {
         return readChunkMap(chunkMap -> {
-            LevelChunk chunk = chunkMap.get(ChunkPos.asLong(x, z));
+            LevelChunk chunk = chunkMap.get(ChunkPos.pack(x, z));
             if (chunk != null) {
                 return chunk;
             }
@@ -116,7 +116,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     
     public boolean isChunkLoaded(int x, int z) {
         return readChunkMap(chunkMap -> {
-            return chunkMap.containsKey(ChunkPos.asLong(x, z));
+            return chunkMap.containsKey(ChunkPos.pack(x, z));
         });
     }
     
@@ -124,7 +124,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     public void replaceBiomes(int x, int z, FriendlyByteBuf friendlyByteBuf) {
         Validate.isTrue(Thread.currentThread() == mainThread);
         
-        long chunkPosLong = ChunkPos.asLong(x, z);
+        long chunkPosLong = ChunkPos.pack(x, z);
         
         LevelChunk worldChunk = chunkMapForMainThread.get(chunkPosLong);
         ChunkPos chunkPos = new ChunkPos(x, z);
@@ -138,25 +138,27 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     
     @Override
     public LevelChunk replaceWithPacketData(
-        int x, int z,
-        FriendlyByteBuf buf, CompoundTag nbt,
-        Consumer<ClientboundLevelChunkPacketData.BlockEntityTagOutput> consumer
+        int x, int z, ClientboundLevelChunkPacketData chunkData
     ) {
         Validate.isTrue(Thread.currentThread() == mainThread);
         
-        long chunkPosLong = ChunkPos.asLong(x, z);
+        long chunkPosLong = ChunkPos.pack(x, z);
         LevelChunk worldChunk = chunkMapForMainThread.get(chunkPosLong);
         if (worldChunk == null) {
             worldChunk = new LevelChunk(this.level, new ChunkPos(x, z));
-            loadChunkDataFromPacket(buf, nbt, worldChunk, consumer);
+            loadChunkDataFromPacket(chunkData, worldChunk);
             
             LevelChunk worldChunkToPut = worldChunk; // lambda can only capture effectively final variables
             modifyChunkMap(chunkMap -> {
                 chunkMap.put(chunkPosLong, worldChunkToPut);
             });
+            
+            onChunkAdded(worldChunk);
         }
         else {
-            loadChunkDataFromPacket(buf, nbt, worldChunk, consumer);
+            loadChunkDataFromPacket(chunkData, worldChunk);
+            
+            updateEmptySections(worldChunk);
         }
         
         this.level.onChunkLoaded(new ChunkPos(x, z));
@@ -174,26 +176,25 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
      * {@link net.minecraft.world.level.chunk.LinearPalette#read(FriendlyByteBuf)}
      */
     private void loadChunkDataFromPacket(
-        FriendlyByteBuf buf,
-        CompoundTag nbt,
-        LevelChunk worldChunk,
-        Consumer<ClientboundLevelChunkPacketData.BlockEntityTagOutput> consumer
+        ClientboundLevelChunkPacketData chunkData, LevelChunk worldChunk
     ) {
         try {
-            worldChunk.replaceWithPacketData(buf, nbt, consumer);
+            worldChunk.replaceWithPacketData(
+                worldChunk.getPos().x(), worldChunk.getPos().z(), chunkData
+            );
         }
         catch (Exception e) {
             LOGGER.error(
                 "Error deserializing chunk packet {} {}",
-                worldChunk.getLevel().dimension().location(),
+                worldChunk.getLevel().dimension().identifier(),
                 worldChunk.getPos(),
                 e
             );
             CHelper.printChat(
                 Component
                     .literal("Failed to deserialize chunk packet. %s %s %s".formatted(
-                        worldChunk.getLevel().dimension().location(),
-                        worldChunk.getPos().x, worldChunk.getPos().z
+                        worldChunk.getLevel().dimension().identifier(),
+                        worldChunk.getPos().x(), worldChunk.getPos().z()
                     ))
                     .append(Component.literal(" Report issue:"))
                     .append(McHelper.getLinkText(O_O.getIssueLink()))
@@ -232,9 +233,59 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         });
     }
     
+    // the changes are used in {@link net.minecraft.client.renderer.SectionOcclusionGraph}
+    private void onChunkAdded(LevelChunk chunk) {
+        long chunkPosLong = chunk.getPos().pack();
+        removedLoadedChunks().remove(chunkPosLong);
+        addedLoadedChunks().add(chunkPosLong);
+        
+        updateEmptySections(chunk);
+    }
+    
+    private void onChunkRemoved(LevelChunk chunk) {
+        long chunkPosLong = chunk.getPos().pack();
+        addedLoadedChunks().remove(chunkPosLong);
+        removedLoadedChunks().add(chunkPosLong);
+        
+        for (int i = 0; i < chunk.getSectionsCount(); i++) {
+            updateSectionEmptiness(
+                chunk.getPos().x(), chunk.getSectionYFromSectionIndex(i), chunk.getPos().z(), true
+            );
+        }
+    }
+    
+    private void updateEmptySections(LevelChunk chunk) {
+        for (int i = 0; i < chunk.getSectionsCount(); i++) {
+            updateSectionEmptiness(
+                chunk.getPos().x(), chunk.getSectionYFromSectionIndex(i), chunk.getPos().z(),
+                chunk.getSection(i).hasOnlyAir()
+            );
+        }
+    }
+    
+    private void updateSectionEmptiness(int sectionX, int sectionY, int sectionZ, boolean isEmpty) {
+        long sectionPos = SectionPos.asLong(sectionX, sectionY, sectionZ);
+        if (isEmpty) {
+            removedEmptySections().remove(sectionPos);
+            addedEmptySections().add(sectionPos);
+        }
+        else {
+            addedEmptySections().remove(sectionPos);
+            removedEmptySections().add(sectionPos);
+        }
+    }
+    
+    @Override
+    public void onSectionEmptinessChanged(int sectionX, int sectionY, int sectionZ, boolean isEmpty) {
+        // the vanilla one ignores the sections that are outside of the range of the vanilla chunk array
+        if (chunkMapForMainThread.containsKey(ChunkPos.pack(sectionX, sectionZ))) {
+            updateSectionEmptiness(sectionX, sectionY, sectionZ, isEmpty);
+        }
+    }
+    
     @Override
     public void onLightUpdate(LightLayer lightType, SectionPos chunkSectionPos) {
-        ClientWorldLoader.getWorldRenderer(level.dimension())
+        ClientWorldLoader.getWorldExtractor(level.dimension())
             .setSectionDirty(chunkSectionPos.x(), chunkSectionPos.y(), chunkSectionPos.z());
     }
     

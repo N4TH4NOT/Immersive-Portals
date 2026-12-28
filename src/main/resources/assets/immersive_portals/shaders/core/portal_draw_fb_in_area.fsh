@@ -1,18 +1,36 @@
-#version 150
+#version 330
+#extension GL_ARB_separate_shader_objects : require
 
-uniform sampler2D DiffuseSampler;
+#include <immersive_portals:portal_area.glsl>
 
-uniform float w;
-uniform float h;
+uniform sampler2D InSampler;
 
-out vec4 fragColor;
+#ifdef FUSE_VIEW
+uniform sampler2D InDepthSampler;
+#endif
+
+layout(location = 0) in vec4 clipPosition;
+layout(location = 1) in float clipDistance;
+
+layout(location = 0) out vec4 fragColor;
 
 void main() {
-    //screen space from -1 to 1
-    //texture from 0 to 1
+    if (clipDistance < 0.0) {
+        discard;
+    }
 
-    fragColor = texture(DiffuseSampler, vec2(gl_FragCoord.x/w, gl_FragCoord.y/h));
+    ivec2 samplePosition = portal_area_sample_position(gl_FragCoord.xy, textureSize(InSampler, 0));
 
-    //vec4 sampled=texture2D(sampler, vec2(gl_FragCoord.x/w, gl_FragCoord.y/h));
-    //gl_FragColor = vec4(1.0,sampled.yz,1.0);
+    #ifdef FUSE_VIEW
+    float innerDepth = texelFetch(InDepthSampler, samplePosition, 0).r;
+    if (innerDepth >= 1.0) {
+        // the portal area is not visible here
+        discard;
+    }
+    gl_FragDepth = portal_area_transform_depth(clipPosition, innerDepth);
+    #else
+    gl_FragDepth = portal_area_depth(clipPosition);
+    #endif
+
+    fragColor = vec4(texelFetch(InSampler, samplePosition, 0).rgb, 1.0);
 }

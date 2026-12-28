@@ -1,328 +1,188 @@
 package qouteall.imm_ptl.core.compat.iris_compatibility;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.world.phys.Vec3;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import org.apache.commons.lang3.Validate;
+import org.apache.commons.lang3.mutable.MutableObject;
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
-import qouteall.imm_ptl.core.CHelper;
+import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.IPCGlobal;
-import qouteall.imm_ptl.core.IPGlobal;
-import qouteall.imm_ptl.core.IPMcHelper;
-import qouteall.imm_ptl.core.compat.IPPortingLibCompat;
 import qouteall.imm_ptl.core.portal.Portal;
-import qouteall.imm_ptl.core.portal.PortalRenderInfo;
 import qouteall.imm_ptl.core.render.MyGameRenderer;
-import qouteall.imm_ptl.core.render.MyRenderHelper;
-import qouteall.imm_ptl.core.render.SecondaryFrameBuffer;
 import qouteall.imm_ptl.core.render.ViewAreaRenderer;
+import qouteall.imm_ptl.core.render.ViewAreaRenderer.PortalArea;
+import qouteall.imm_ptl.core.render.ViewAreaRenderer.RenderedView;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
-import qouteall.imm_ptl.core.render.context_management.RenderStates;
 import qouteall.imm_ptl.core.render.context_management.WorldRenderInfo;
-import qouteall.imm_ptl.core.render.renderer.PortalRenderer;
+import qouteall.imm_ptl.core.render.renderer.RendererUsingLayers;
 
+import java.util.ArrayList;
 import java.util.List;
 
-import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
-import static org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT;
-import static org.lwjgl.opengl.GL11.GL_EQUAL;
-import static org.lwjgl.opengl.GL11.GL_INCR;
-import static org.lwjgl.opengl.GL11.GL_KEEP;
-import static org.lwjgl.opengl.GL11.GL_NEAREST;
-import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
-import static org.lwjgl.opengl.GL11.GL_STENCIL_BUFFER_BIT;
-import static org.lwjgl.opengl.GL11.GL_STENCIL_TEST;
-import static org.lwjgl.opengl.GL11.glDisable;
-import static org.lwjgl.opengl.GL11.glEnable;
-import static org.lwjgl.opengl.GL11.glStencilFunc;
-import static org.lwjgl.opengl.GL11.glStencilOp;
-
-public class IrisPortalRenderer extends PortalRenderer {
+/**
+ * It's used when a shader pack is active.
+ * <p>
+ * A shader pack renders the world into its own textures and then does the post-processing of the whole screen.
+ * So a portal can only be drawn after the outer view is fully finished.
+ * Iris always outputs into the main render target. The finished views have to be copied out from it,
+ * because it's overwritten when rendering the world inside a portal.
+ */
+@Environment(EnvType.CLIENT)
+public class IrisPortalRenderer extends RendererUsingLayers {
     public static final IrisPortalRenderer instance = new IrisPortalRenderer();
     
+    /**
+     * The finished view of each nesting depth.
+     */
+    private final List<@Nullable RenderTarget> finishedViews = new ArrayList<>();
     
-    private SecondaryFrameBuffer[] deferredFbs = new SecondaryFrameBuffer[0];
-    
-    private boolean portalRenderingNeeded = false;
-    private boolean nextFramePortalRenderingNeeded = false;
-    
-    IrisPortalRenderer() {
-        IPGlobal.PRE_GAME_RENDER_EVENT.register(() -> {
-            updateNeedsPortalRendering();
-        });
+    protected IrisPortalRenderer() {
+        IPCGlobal.CLIENT_CLEANUP_EVENT.register(this::cleanup);
     }
     
+    // nothing gets rendered in the middle of the rendering of the outer view
     @Override
-    public boolean replaceFrameBufferClearing() {
+    public boolean hasPortalToRender() {
         return false;
     }
     
     @Override
-    public void prepareRendering() {
-        Validate.isTrue(!PortalRendering.isRendering());
-    
-        // As I tested, in Nvidia videocard, glCopyImageSubData can convert depth32 into depth24stencil8.
-        // but in AMD videocard it cannot. AMD videocard only supports converting depth32 into depth32stencil8.
-        IPCGlobal.useSeparatedStencilFormat = !IPMcHelper.isNvidiaVideocard();
-        
-        if (deferredFbs.length != PortalRendering.getMaxPortalLayer() + 1) {
-            for (SecondaryFrameBuffer fb : deferredFbs) {
-                fb.fb.destroyBuffers();
-            }
-            
-            deferredFbs = new SecondaryFrameBuffer[PortalRendering.getMaxPortalLayer() + 1];
-            for (int i = 0; i < deferredFbs.length; i++) {
-                deferredFbs[i] = new SecondaryFrameBuffer();
-            }
-        }
-        
-        CHelper.checkGlError();
-        
-        for (SecondaryFrameBuffer deferredFb : deferredFbs) {
-            deferredFb.prepare();
-            IPPortingLibCompat.setIsStencilEnabled(deferredFb.fb, true);
-            
-            deferredFb.fb.bindWrite(true);
-            GlStateManager._clearColor(1, 0, 1, 0);
-            GlStateManager._clearDepth(1);
-            GlStateManager._clearStencil(0);
-            GL11.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-            
-            deferredFb.fb.checkStatus();
-            
-            CHelper.checkGlError();
-            
-            deferredFb.fb.unbindWrite();
-        }
-    
-        IPPortingLibCompat.setIsStencilEnabled(client.getMainRenderTarget(), false);
-        
-        // Iris now use vanilla framebuffer's depth
-        client.getMainRenderTarget().bindWrite(false);
+    public void onBeforeTranslucentRendering(Matrix4f modelView) {
+        //nothing
     }
     
-    private void updateNeedsPortalRendering() {
-        portalRenderingNeeded = nextFramePortalRenderingNeeded;
-        nextFramePortalRenderingNeeded = false;
-    }
-    
+    // The view is finished now
     @Override
     public void onBeforeHandRendering(Matrix4f modelView) {
-        doMainRenderings(modelView);
-    }
-    
-    private void doMainRenderings(Matrix4f modelView) {
-        CHelper.checkGlError();
+        List<Portal> portalsToRender = getPortalsToRender();
         
-        RenderTarget mcFrameBuffer = client.getMainRenderTarget();
-        int portalLayer = PortalRendering.getPortalLayer();
-        
-        if (portalRenderingNeeded) {
-            CHelper.doCheckGlError();
-            
-            // copy depth from mc fb to deferred fb
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, mcFrameBuffer.frameBufferId);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, deferredFbs[portalLayer].fb.frameBufferId);
-            GL30.glBlitFramebuffer(
-                0, 0, mcFrameBuffer.viewWidth, mcFrameBuffer.viewHeight,
-                0, 0, mcFrameBuffer.viewWidth, mcFrameBuffer.viewHeight,
-                GL_DEPTH_BUFFER_BIT, GL_NEAREST
-            );
-            
-            int errorCode = GL11.glGetError();
-            if (errorCode != GL_NO_ERROR) {
-                IPGlobal.renderMode = IPGlobal.RenderMode.compatibility;
-                CHelper.printChat("[Immersive Portals]" +
-                    "Switched to compatibility portal rendering mode." +
-                    " Portal-in-portal wont' be rendered");
-            }
-            
-            initStencilForLayer(portalLayer);
-            
-            deferredFbs[portalLayer].fb.bindWrite(true);
-            
-            glEnable(GL_STENCIL_TEST);
-            glStencilFunc(GL_EQUAL, portalLayer, 0xFF);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-            
-            // draw from mc fb into deferred fb within stencil
-            MyRenderHelper.drawScreenFrameBuffer(mcFrameBuffer, false, true);
-            
-            glDisable(GL_STENCIL_TEST);
-            
-            deferredFbs[portalLayer].fb.unbindWrite();
-            
-            mcFrameBuffer.bindWrite(false);
+        if (portalsToRender.isEmpty() && !PortalRendering.isRendering()) {
+            return;
         }
         
-        renderPortals(modelView);
+        RenderTarget mainTarget = client.gameRenderer.mainRenderTarget;
+        RenderTarget finishedView = getFinishedViewTarget(WorldRenderInfo.getRenderingLayer());
         
-        if (portalLayer == 0) {
-            finish();
-        }
+        copyColor(mainTarget, finishedView);
+        copyDepth(mainTarget, finishedView);
         
-        mcFrameBuffer.bindWrite(true);
-    }
-    
-    @Override
-    public void onHandRenderingEnded() {
-    
-    }
-    
-    private void initStencilForLayer(int portalLayer) {
-        if (portalLayer == 0) {
-            deferredFbs[portalLayer].fb.bindWrite(true);
-            GlStateManager._clearStencil(0);
-            GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
-        }
-        else {
-            CHelper.checkGlError();
-            
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, deferredFbs[portalLayer - 1].fb.frameBufferId);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, deferredFbs[portalLayer].fb.frameBufferId);
-            
-            GL30.glBlitFramebuffer(
-                0, 0, deferredFbs[0].fb.viewWidth, deferredFbs[0].fb.viewHeight,
-                0, 0, deferredFbs[0].fb.viewWidth, deferredFbs[0].fb.viewHeight,
-                GL_STENCIL_BUFFER_BIT, GL_NEAREST
-            );
-            
-            CHelper.checkGlError();
+        renderPortals(portalsToRender, RenderedView.getCurrent().withRenderTarget(finishedView));
+        
+        if (!PortalRendering.isRendering()) {
+            copyColor(finishedView, mainTarget);
         }
     }
     
     @Override
-    public void onBeforeTranslucentRendering(Matrix4f modelView) {
-    
-    }
-    
-    
-    @Override
-    public void finishRendering() {
-    
-    }
-    
-    private void finish() {
-        GlStateManager._colorMask(true, true, true, true);
+    protected void renderPortalView(PortalArea portalArea) {
+        Portal portal = portalArea.portal();
         
-        if (RenderStates.getRenderedPortalNum() == 0) {
-            return;
-        }
-        
-        if (!portalRenderingNeeded) {
-            return;
-        }
-        
-        RenderTarget mainFrameBuffer = client.getMainRenderTarget();
-        mainFrameBuffer.bindWrite(true);
-        
-        deferredFbs[0].fb.blitToScreen(mainFrameBuffer.viewWidth, mainFrameBuffer.viewHeight);
-        
-        CHelper.checkGlError();
-    }
-    
-    protected void doRenderPortal(Portal portal, Matrix4f modelView) {
-        nextFramePortalRenderingNeeded = true;
-        
-        if (!portalRenderingNeeded) {
-            return;
-        }
-        
-        //reset projection matrix
-//        client.gameRenderer.loadProjectionMatrix(RenderStates.basicProjectionMatrix);
-        
-        //write to deferred buffer
-        if (!tryRenderViewAreaInDeferredBufferAndIncreaseStencil(portal, modelView)) {
-            return;
-        }
+        MutableObject<RenderedView> innerView = new MutableObject<>();
         
         PortalRendering.pushPortalLayer(portal);
         
-        // this is important
-        client.getMainRenderTarget().bindWrite(true);
-        
-        renderPortalContent(portal);
-        
-        int innerLayer = PortalRendering.getPortalLayer();
+        RenderTarget finishedInnerView = getFinishedViewTarget(WorldRenderInfo.getRenderingLayer() + 1);
+        renderPortalContent(
+            portal, client.gameRenderer.mainRenderTarget,
+            () -> innerView.setValue(RenderedView.getCurrent().withRenderTarget(finishedInnerView))
+        );
         
         PortalRendering.popPortalLayer();
         
-        int outerLayer = PortalRendering.getPortalLayer();
+        Validate.notNull(innerView.get(), "The world inside portal is not rendered");
+        // The view inside the portal is a finished picture, so it cannot be fused with the outer view.
+        ViewAreaRenderer.drawInnerView(portalArea, innerView.get(), false);
+    }
+    
+    /**
+     * The textures of the shader pack belong to the main render target.
+     * To render the world into another render target, firstly render into the main one and then copy.
+     */
+    @Override
+    public void invokeWorldRendering(
+        WorldRenderInfo worldRenderInfo, RenderTarget renderTarget, @Nullable Runnable beforeLevelRendering
+    ) {
+        RenderTarget mainTarget = client.gameRenderer.mainRenderTarget;
         
-        if (innerLayer > PortalRendering.getMaxPortalLayer()) {
+        if (renderTarget == mainTarget) {
+            IrisViewCounter.withNewView(
+                () -> super.invokeWorldRendering(worldRenderInfo, renderTarget, beforeLevelRendering)
+            );
             return;
         }
         
-        deferredFbs[outerLayer].fb.bindWrite(true);
-        
-        glEnable(GL_STENCIL_TEST);
-        glStencilFunc(GL_EQUAL, innerLayer, 0xFF);
-        glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-        
-        MyRenderHelper.drawScreenFrameBuffer(
-            deferredFbs[innerLayer].fb,
-            true,
-            false
+        Validate.isTrue(!PortalRendering.isRendering());
+        Validate.isTrue(
+            renderTarget.width == mainTarget.width && renderTarget.height == mainTarget.height,
+            "The size of the render target is different to the main one"
         );
         
-        glDisable(GL_STENCIL_TEST);
+        // it's not used when rendering the world
+        RenderTarget backup = getFinishedViewTarget(WorldRenderInfo.getRenderingLayer());
+        copyColor(mainTarget, backup);
+        copyDepth(mainTarget, backup);
         
-        deferredFbs[outerLayer].fb.unbindWrite();
+        IrisViewCounter.withNewView(
+            () -> MyGameRenderer.renderWorldNew(worldRenderInfo, mainTarget, beforeLevelRendering)
+        );
+        
+        copyColor(mainTarget, renderTarget);
+        copyDepth(mainTarget, renderTarget);
+        
+        copyColor(backup, mainTarget);
+        copyDepth(backup, mainTarget);
     }
     
-    private boolean tryRenderViewAreaInDeferredBufferAndIncreaseStencil(
-        Portal portal, Matrix4f modelView
-    ) {
+    private RenderTarget getFinishedViewTarget(int layer) {
+        RenderTarget mainTarget = client.gameRenderer.mainRenderTarget;
+        int width = mainTarget.width;
+        int height = mainTarget.height;
         
-        int portalLayer = PortalRendering.getPortalLayer();
+        while (finishedViews.size() <= layer) {
+            finishedViews.add(null);
+        }
         
-        initStencilForLayer(portalLayer);
-        
-        deferredFbs[portalLayer].fb.bindWrite(true);
-        
-        GL11.glEnable(GL_STENCIL_TEST);
-        GL11.glStencilFunc(GL11.GL_EQUAL, portalLayer, 0xFF);
-        GL11.glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
-        
-        GlStateManager._enableDepthTest();
-        
-        boolean result = PortalRenderInfo.renderAndDecideVisibility(portal, () -> {
-            ViewAreaRenderer.renderPortalArea(
-                portal, Vec3.ZERO,
-                modelView,
-                RenderSystem.getProjectionMatrix(),
-                true, true, true, true
+        RenderTarget result = finishedViews.get(layer);
+        if (result == null) {
+            result = new TextureTarget(
+                "finished_view_" + layer, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT
             );
-        });
-        
-        GL11.glDisable(GL_STENCIL_TEST);
+            finishedViews.set(layer, result);
+        }
+        else if (result.width != width || result.height != height) {
+            result.resize(width, height);
+        }
         
         return result;
     }
     
-    @Override
-    public void invokeWorldRendering(
-        WorldRenderInfo worldRenderInfo
-    ) {
-        MyGameRenderer.renderWorldNew(
-            worldRenderInfo,
-            Runnable::run
-        );
-    }
-    
-    @Override
-    public void renderPortalInEntityRenderer(Portal portal) {
-    
-    }
-    
-    protected void renderPortals(Matrix4f modelView) {
-        List<Portal> portalsToRender = getPortalsToRender(modelView);
-    
-        for (Portal portal : portalsToRender) {
-            doRenderPortal(portal, modelView);
+    private void cleanup() {
+        for (RenderTarget finishedView : finishedViews) {
+            if (finishedView != null) {
+                finishedView.destroyBuffers();
+            }
         }
+        finishedViews.clear();
+    }
+    
+    protected static void copyColor(RenderTarget from, RenderTarget to) {
+        copyTexture(from.getColorTexture(), to.getColorTexture());
+    }
+    
+    protected static void copyDepth(RenderTarget from, RenderTarget to) {
+        copyTexture(from.getDepthTexture(), to.getDepthTexture());
+    }
+    
+    private static void copyTexture(GpuTexture from, GpuTexture to) {
+        CommandEncoder commandEncoder = RenderSystem.getDevice().createCommandEncoder();
+        commandEncoder.copyTextureToTexture(
+            from, to, 0, 0, 0, 0, 0, from.getWidth(0), from.getHeight(0)
+        );
     }
 }

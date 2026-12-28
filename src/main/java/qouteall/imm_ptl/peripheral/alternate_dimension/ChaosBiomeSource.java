@@ -11,6 +11,7 @@ import net.minecraft.util.LinearCongruentialGenerator;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import org.jetbrains.annotations.NotNull;
 import qouteall.imm_ptl.core.McHelper;
 
@@ -106,7 +107,7 @@ public class ChaosBiomeSource extends BiomeSource {
         for (String vanillaBiomeId : vanillaBiomes) {
             biomeHolderGetter.get(ResourceKey.create(
                 Registries.BIOME,
-                McHelper.newResourceLocation(vanillaBiomeId)
+                McHelper.newIdentifier(vanillaBiomeId)
             )).ifPresent(holders::add);
         }
         
@@ -134,8 +135,8 @@ public class ChaosBiomeSource extends BiomeSource {
     }
     
     @Override
-    public Holder<Biome> getNoiseBiome(int x, int y, int z, Climate.Sampler sampler) {
-        return getRandomBiome(x, z);
+    public NoiseBiomeResolver createResolver(Climate.Sampler sampler) {
+        return (x, y, z) -> getRandomBiome(x, z);
     }
     
 }

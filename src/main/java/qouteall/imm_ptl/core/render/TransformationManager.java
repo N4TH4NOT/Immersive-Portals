@@ -1,17 +1,15 @@
 package qouteall.imm_ptl.core.render;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Direction;
-import net.minecraft.util.Tuple;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import qouteall.imm_ptl.core.compat.GravityChangerInterface;
 import qouteall.imm_ptl.core.portal.Portal;
@@ -19,6 +17,7 @@ import qouteall.imm_ptl.core.render.context_management.RenderStates;
 import qouteall.imm_ptl.core.render.context_management.WorldRenderInfo;
 import qouteall.q_misc_util.Helper;
 import qouteall.q_misc_util.my_util.DQuaternion;
+import qouteall.q_misc_util.my_util.Tuple;
 
 /**
  * The camera rotations are applied in this order:
@@ -85,20 +84,18 @@ public class TransformationManager {
         return null;
     }
     
-    private static void processTransformation(Camera camera, PoseStack matrixStack) {
+    /**
+     * @param viewMatrix The view matrix that only contains the camera rotation. It will be modified.
+     */
+    public static Matrix4f processTransformation(Matrix4f viewMatrix) {
         DQuaternion currentAnimationDelta = getCurrentAnimationDelta();
         if (currentAnimationDelta != null) {
-            matrixStack.mulPose(currentAnimationDelta.toMcQuaternion());
+            viewMatrix.rotate(currentAnimationDelta.toMcQuaternion());
         }
         
-        WorldRenderInfo.applyAdditionalTransformations(matrixStack);
-    }
-    
-    public static Matrix4f processTransformation(Camera camera, Matrix4f matrix4f) {
-        PoseStack poseStack = new PoseStack();
-        poseStack.last().pose().set(matrix4f);
-        processTransformation(camera, poseStack);
-        return poseStack.last().pose();
+        WorldRenderInfo.applyAdditionalTransformations(viewMatrix);
+        
+        return viewMatrix;
     }
     
     public static boolean isAnimationRunning() {
@@ -228,14 +225,10 @@ public class TransformationManager {
     }
     
     private static void updateCamera(Minecraft client) {
-        Camera camera = client.gameRenderer.getMainCamera();
-        camera.setup(
-            client.level,
-            client.player,
-            !client.options.getCameraType().isFirstPerson(),
-            client.options.getCameraType().isMirrored(),
-            RenderStates.getPartialTick()
-        );
+        Camera camera = client.gameRenderer.mainCamera();
+        camera.setLevel(client.level);
+        camera.setEntity(client.player);
+        camera.alignWithEntity(RenderStates.getPartialTick());
     }
     
     public static Matrix4f getMirrorTransformation(Vec3 normal) {
@@ -254,15 +247,30 @@ public class TransformationManager {
         return matrix;
     }
     
-    // https://docs.microsoft.com/en-us/windows/win32/opengl/glortho
+    private static final float ISOMETRIC_NEAR = -2000;
+    private static final float ISOMETRIC_FAR = 2000;
+    
     public static Matrix4f getIsometricProjection() {
+        // Minecraft uses reversed depth
+        return getIsometricProjection(
+            ISOMETRIC_FAR, ISOMETRIC_NEAR,
+            RenderSystem.getDevice().getDeviceInfo().isZZeroToOne()
+        );
+    }
+    
+    /**
+     * The view frustum culling does not use reversed depth.
+     */
+    public static Matrix4f getIsometricProjectionForCulling() {
+        return getIsometricProjection(ISOMETRIC_NEAR, ISOMETRIC_FAR, false);
+    }
+    
+    // https://docs.microsoft.com/en-us/windows/win32/opengl/glortho
+    private static Matrix4f getIsometricProjection(float near, float far, boolean zZeroToOne) {
         int w = client.getWindow().getWidth();
         int h = client.getWindow().getHeight();
         
         float wView = (isometricViewLength / h) * w;
-        
-        float near = -2000;
-        float far = 2000;
         
         float left = -wView / 2;
         float right = wView / 2;
@@ -270,19 +278,8 @@ public class TransformationManager {
         float top = isometricViewLength / 2;
         float bottom = -isometricViewLength / 2;
         
-        float[] arr = new float[]{
-            2.0f / (right - left), 0, 0, -(right + left) / (right - left),
-            0, 2.0f / (top - bottom), 0, -(top + bottom) / (top - bottom),
-            0, 0, -2.0f / (far - near), -(far + near) / (far - near),
-            0, 0, 0, 1
-        };
-        Matrix4f m1 = new Matrix4f();
-        m1.set(arr);
-        
-        return m1;
+        return new Matrix4f().setOrtho(left, right, bottom, top, near, far, zZeroToOne);
     }
-    
-    public static boolean isCalculatingViewBobbingOffset = false;
     
     @Environment(EnvType.CLIENT)
     public static class RemoteCallables {
@@ -302,20 +299,20 @@ public class TransformationManager {
     
     // isometric is equivalent to the camera being in infinitely far place
     public static Vec3 getIsometricAdjustedCameraPos() {
-        Camera camera = client.gameRenderer.getMainCamera();
+        Camera camera = client.gameRenderer.mainCamera();
         return getIsometricAdjustedCameraPos(camera);
     }
     
     public static Vec3 getIsometricAdjustedCameraPos(Camera camera) {
-        Vec3 cameraPos = camera.getPosition();
+        Vec3 cameraPos = camera.position();
         
         if (!isIsometricView) {
             return cameraPos;
         }
         
-        Quaternionf rotation = camera.rotation();
-        Vector3f vec = new Vector3f(0, 0, client.options.getEffectiveRenderDistance() * -10);
-        rotation.transform(vec);
+        // move the camera backward
+        Vector3f vec = new Vector3f(camera.forwardVector())
+            .mul(client.options.getEffectiveRenderDistance() * -10);
         
         return cameraPos.add(vec.x(), vec.y(), vec.z());
     }

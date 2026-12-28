@@ -1,437 +1,122 @@
 package qouteall.imm_ptl.core.render;
 
-import com.mojang.blaze3d.ProjectionType;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.CompiledShaderProgram;
-import net.minecraft.client.renderer.CoreShaders;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.ShaderDefines;
-import net.minecraft.client.renderer.ShaderProgram;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
-import net.minecraft.server.packs.resources.ResourceProvider;
-import net.minecraft.util.Mth;
-import net.minecraft.world.phys.Vec3;
-import org.apache.commons.lang3.Validate;
-import org.joml.Matrix4f;
-import qouteall.imm_ptl.core.CHelper;
+import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.fog.FogData;
 import qouteall.imm_ptl.core.ClientWorldLoader;
+import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.McHelper;
-import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
-import qouteall.imm_ptl.core.mixin.client.accessor.CoreShadersAccessor;
+import qouteall.imm_ptl.core.ducks.IEWorldRenderer;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
 import qouteall.imm_ptl.core.render.context_management.WorldRenderInfo;
-import qouteall.q_misc_util.my_util.SignalBiArged;
 
-import java.awt.*;
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferByte;
-import java.awt.image.Raster;
-import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.FloatBuffer;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Consumer;
-import java.util.stream.IntStream;
 
-import static org.lwjgl.opengl.GL11.GL_BACK;
-import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
-import static org.lwjgl.opengl.GL11.GL_DEPTH_COMPONENT;
-import static org.lwjgl.opengl.GL11.GL_FLOAT;
-import static org.lwjgl.opengl.GL11.GL_FRONT;
-import static org.lwjgl.opengl.GL11.GL_RED;
-import static org.lwjgl.opengl.GL11.glCullFace;
-import static org.lwjgl.opengl.GL11.glReadPixels;
-
-@SuppressWarnings("resource")
+@Environment(EnvType.CLIENT)
 public class MyRenderHelper {
     
     public static final Minecraft client = Minecraft.getInstance();
     
-    public static final ShaderProgram BLIT_SCREEN_NOBLEND = CoreShadersAccessor.register(
-        "blit_screen_noblend",
-        DefaultVertexFormat.BLIT_SCREEN,
-        ShaderDefines.EMPTY
-    );
+    private static final BindGroupLayout PORTAL_AREA_INFO = BindGroupLayout.builder()
+        .withUniform("PortalArea", UniformType.UNIFORM_BUFFER).build();
+    private static final BindGroupLayout IN_SAMPLER = BindGroupLayout.builder()
+        .withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER).build();
+    private static final BindGroupLayout IN_DEPTH_SAMPLER = BindGroupLayout.builder()
+        .withUniform("InDepthSampler", UniformType.COMBINED_IMAGE_SAMPLER).build();
     
-    public static final ShaderProgram PORTAL_AREA = CoreShadersAccessor.register(
-        "portal_area",
-        DefaultVertexFormat.POSITION_COLOR,
-        ShaderDefines.EMPTY
-    );
-    
-    public static final ShaderProgram PORTAL_DRAW_FB_IN_AREA = CoreShadersAccessor.register(
-        "portal_draw_fb_in_area",
-        DefaultVertexFormat.POSITION_COLOR,
-        ShaderDefines.EMPTY
-    );
-    
-//    public static final SignalBiArged<ResourceProvider, Consumer<ShaderInstance>> loadShaderSignal =
-//        new SignalBiArged<>();
-    
-    public static void init() {
-        
-//        loadShaderSignal.connect((resourceManager, resultConsumer) -> {
-//            try {
-//                DrawFbInAreaShader shader = new DrawFbInAreaShader(
-//                    getResourceFactory(resourceManager),
-//                    "portal_draw_fb_in_area",
-//                    DefaultVertexFormat.POSITION_COLOR
-//                );
-//                resultConsumer.accept(shader);
-//                drawFbInAreaShader = shader;
-//            }
-//            catch (IOException e) {
-//                throw new RuntimeException(e);
-//            }
-//        });
-        
-//        loadShaderSignal.connect((resourceManager, resultConsumer) -> {
-//            try {
-//                ShaderInstance shader = new ShaderInstance(
-//                    getResourceFactory(resourceManager),
-//                    "portal_area",
-//                    DefaultVertexFormat.POSITION_COLOR
-//                );
-//                resultConsumer.accept(shader);
-//                portalAreaShader = shader;
-//            }
-//            catch (IOException e) {
-//                throw new RuntimeException(e);
-//            }
-//        });
-//
-//        loadShaderSignal.connect((resourceManager, resultConsumer) -> {
-//            try {
-//                ShaderInstance shader = new ShaderInstance(
-//                    getResourceFactory(resourceManager),
-//                    "blit_screen_noblend",
-//                    DefaultVertexFormat.POSITION_TEX_COLOR
-//                );
-//                resultConsumer.accept(shader);
-//                blitScreenNoBlendShader = shader;
-//            }
-//            catch (IOException e) {
-//                throw new RuntimeException(e);
-//            }
-//        });
-    }
-    
-//    // vanilla hardcodes the shader namespace to be "minecraft"
-//    private static ResourceProvider getResourceFactory(ResourceProvider resourceManager) {
-//        ResourceProvider resourceFactory = new ResourceProvider() {
-//            @Override
-//            public Optional<Resource> getResource(ResourceLocation resourceLocation) {
-//                ResourceLocation corrected = McHelper.newResourceLocation(
-//                    "immersive_portals", resourceLocation.getPath());
-//                return resourceManager.getResource(corrected);
-//            }
-//        };
-//        return resourceFactory;
-//    }
-    
-//    public static class DrawFbInAreaShader extends ShaderInstance {
-//
-//        public final Uniform uniformW;
-//        public final Uniform uniformH;
-//
-//        public DrawFbInAreaShader(
-//            ResourceProvider factory, String name, VertexFormat format
-//        ) throws IOException {
-//            super(factory, name, format);
-//
-//            uniformW = getUniform("w");
-//            uniformH = getUniform("h");
-//        }
-//
-//        void loadWidthHeight(int w, int h) {
-//            uniformW.set((float) w);
-//            uniformH.set((float) h);
-//        }
-//    }
-//
-//    public static DrawFbInAreaShader drawFbInAreaShader;
-//    public static ShaderInstance portalAreaShader;
-//    public static ShaderInstance blitScreenNoBlendShader;
-//
-    @SuppressWarnings("SuspiciousNameCombination")
-    public static void drawPortalAreaWithFramebuffer(
-        Portal portal,
-        RenderTarget textureProvider,
-        Matrix4f modelViewMatrix,
-        Matrix4f projectionMatrix
-    ) {
-
-        GlStateManager._colorMask(true, true, true, true);
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthMask(true);
-        GlStateManager._viewport(0, 0, textureProvider.width, textureProvider.height);
-
-        RenderSystem.setShader(PORTAL_DRAW_FB_IN_AREA);
-        CompiledShaderProgram shader = RenderSystem.getShader();
-        
-        Objects.requireNonNull(shader, "shader is null")
-            .bindSampler("DiffuseSampler", textureProvider.getColorTextureId());
-        Objects.requireNonNull(shader.getUniform("w"), "no w")
-            .set(textureProvider.width);
-        Objects.requireNonNull(shader.getUniform("h"), "no h")
-            .set(textureProvider.height);
-
-        if (shader.MODEL_VIEW_MATRIX != null) {
-            shader.MODEL_VIEW_MATRIX.set(modelViewMatrix);
-        }
-
-        if (shader.PROJECTION_MATRIX != null) {
-            shader.PROJECTION_MATRIX.set(projectionMatrix);
-        }
-
-        shader.apply();
-
-        ViewAreaRenderer.buildPortalViewAreaTrianglesBuffer(
-            Vec3.ZERO,//fog
-            portal,
-            CHelper.getCurrentCameraPos(),
-            RenderStates.getPartialTick()
-        );
-        
-        shader.clear();
-        
-        RenderSystem.clearShader();
-    }
-    
-    public static void renderScreenTriangle() {
-        renderScreenTriangle(255, 255, 255, 255);
-    }
-    
-    public static void renderScreenTriangle(Vec3 color) {
-        renderScreenTriangle(
-            (int) (color.x * 255),
-            (int) (color.y * 255),
-            (int) (color.z * 255),
-            255
-        );
-    }
-    
-//    public static void testOneTriangle(int r, int g, int b, int a) {
-//        ShaderInstance shader = GameRenderer.getPositionColorShader();
-//        Validate.notNull(shader);
-//
-//        Matrix4f identityMatrix = new Matrix4f();
-//        identityMatrix.identity();
-//
-//        shader.MODEL_VIEW_MATRIX.set(identityMatrix);
-//        shader.PROJECTION_MATRIX.set(identityMatrix);
-//
-//        shader.apply();
-//
-//        Tesselator tessellator = Tesselator.getInstance();
-//        BufferBuilder bufferBuilder = tessellator
-//            .begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
-//
-//        // upper triangle
-////        bufferBuilder.addVertex(1, -1, 0).setColor(r, g, b, a)
-////            ;
-////        bufferBuilder.addVertex(1, 1, 0).setColor(r, g, b, a)
-////            ;
-////        bufferBuilder.addVertex(-1, 1, 0).setColor(r, g, b, a)
-////            ;
-//
-//        // down triangle
-//        bufferBuilder.addVertex(-1, 1, 0).setColor(r, g, b, a);
-//        bufferBuilder.addVertex(-1, -1, 0).setColor(r, g, b, a);
-//        bufferBuilder.addVertex(1, -1, 0).setColor(r, g, b, a);
-//
-//        bufferBuilder.addVertex(1, 0, 0).setColor(r, g, b, a);
-//        bufferBuilder.addVertex(0, 1, 0).setColor(r, g, b, a);
-//        bufferBuilder.addVertex(-1, 0, 0).setColor(r, g, b, a);
-//
-//        BufferUploader.draw(bufferBuilder.build());
-//
-//        shader.clear();
-//    }
+    // Minecraft uses reversed depth
+    private static final DepthStencilState NEARER_OR_EQUAL =
+        new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true);
+    private static final DepthStencilState OVERWRITE_DEPTH =
+        new DepthStencilState(CompareOp.ALWAYS_PASS, true);
     
     /**
-     * {@link RenderTarget#blitAndBlendToScreen}
+     * Fill the portal area with one color.
      */
-    @IPVanillaCopy
-    public static void renderScreenTriangle(int r, int g, int b, int a) {
-        ShaderProgram shader = CoreShaders.POSITION_COLOR;
-        Validate.notNull(shader, "Position color shader is null");
-        
-        Matrix4f identityMatrix = new Matrix4f();
-        identityMatrix.identity();
-        
-        RenderSystem.getModelViewStack().pushMatrix();
-        RenderSystem.getModelViewStack().set(identityMatrix);
-        
-        RenderSystem.setProjectionMatrix(identityMatrix, ProjectionType.ORTHOGRAPHIC);
-        
-        Tesselator tessellator = RenderSystem.renderThreadTesselator();
-        BufferBuilder bufferBuilder = tessellator.
-            begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
-        
-        bufferBuilder.addVertex(1, -1, 0).setColor(r, g, b, a);
-        bufferBuilder.addVertex(1, 1, 0).setColor(r, g, b, a);
-        bufferBuilder.addVertex(-1, 1, 0).setColor(r, g, b, a);
-        
-        bufferBuilder.addVertex(-1, 1, 0).setColor(r, g, b, a);
-        bufferBuilder.addVertex(-1, -1, 0).setColor(r, g, b, a);
-        bufferBuilder.addVertex(1, -1, 0).setColor(r, g, b, a);
-        
-        BufferUploader.drawWithShader(bufferBuilder.buildOrThrow());
-        
-        RenderSystem.getModelViewStack().popMatrix();
-        
-        Objects.requireNonNull(RenderSystem.getShader()).clear();
-        RenderSystem.clearShader();
-    }
+    public static final RenderPipeline PORTAL_AREA =
+        portalAreaPipelineBuilder("portal_area", "portal_area")
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .withDepthStencilState(NEARER_OR_EQUAL)
+            .build();
     
     /**
-     * {@link RenderTarget#blitToScreen(int, int)}
+     * Clear the depth of the visible portal area.
      */
-    public static void drawScreenFrameBuffer(
-        RenderTarget textureProvider,
-        boolean doUseAlphaBlend,
-        boolean doEnableModifyAlpha
-    ) {
-        int x = 0;
-        int y = 0;
-        
-        int viewportWidth = textureProvider.viewWidth;
-        int viewportHeight = textureProvider.viewHeight;
-        
-        drawFramebufferWithCoordinatesAndDimensions(
-            textureProvider, doUseAlphaBlend, doEnableModifyAlpha,
-            x, y, viewportWidth, viewportHeight
-        );
-    }
-
-    public static void drawFramebuffer(
-            RenderTarget textureProvider, boolean doUseAlphaBlend, boolean doEnableModifyAlpha,
-            float xMin, float xMax, float yMin, float yMax
-    ) {
-        drawFramebufferWithCoordinatesAndDimensions(
-                textureProvider,
-                doUseAlphaBlend, doEnableModifyAlpha,
-                0, 0,
-                client.getWindow().getWidth(),
-                client.getWindow().getHeight()
-        );
-    }
-
-    public static void drawFramebufferWithViewport(
-            RenderTarget textureProvider, boolean doUseAlphaBlend, boolean doEnableModifyAlpha,
-            float left, float right, float bottom, float up,
-            int viewportWidth, int viewportHeight
-    ) {
-        drawFramebufferWithCoordinatesAndDimensions(
-                textureProvider,
-                doUseAlphaBlend, doEnableModifyAlpha,
-                0, 0,
-                viewportWidth, viewportHeight
-        );
-    }
-    
-    public static void drawFramebufferWithBounds(
-        RenderTarget textureProvider, boolean doUseAlphaBlend, boolean doEnableModifyAlpha,
-        int xMin, int xMax, int yMin, int yMax
-    ) {
-
-        drawFramebufferWithCoordinatesAndDimensions(
-            textureProvider,
-            doUseAlphaBlend, doEnableModifyAlpha,
-            xMin, yMin,
-            Mth.abs(xMax - xMin),
-            Mth.abs(yMax - yMin)
-        );
-    }
+    public static final RenderPipeline PORTAL_AREA_MASK =
+        portalAreaPipelineBuilder("portal_area_mask", "portal_area_mask")
+            .withBindGroupLayout(IN_DEPTH_SAMPLER)
+            .withDepthStencilState(OVERWRITE_DEPTH)
+            .build();
     
     /**
-     * {@link RenderTarget#blitToScreen(int, int)}
+     * Copy the color and depth of the outer view into the visible portal area.
      */
-    @SuppressWarnings("resource")
-    @IPVanillaCopy
-    public static void drawFramebufferWithCoordinatesAndDimensions(
-        RenderTarget textureProvider, boolean doUseAlphaBlend, boolean doEnableModifyAlpha,
-        int x, int y, int viewportWidth, int viewportHeight
-    ) {
-        CHelper.checkGlError();
-
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.viewport(x, textureProvider.viewHeight - viewportHeight - y, viewportWidth, viewportHeight);
-        
-        if (doUseAlphaBlend) {
-            RenderSystem.enableBlend();
-            
-            // this is used for rendering a FB onto screen when the FB contains translucent things
-            // the FB should initialize with zero color and zero alpha
-            // MC's default blend func is: color = srcColor * srcAlpha + dstColor * (1-srcAlpha)
-            // then the FB's rendered content would be fbColor = contentColor * contentAlpha
-            // we want the roughtly same effect of rendering the translucent thing directly onto current FB, so we want:
-            // color = contentColor * contentAlpha + dstColor * (1-contentAlpha)
-            // color = fbColor * 1 + dstColor * (1-contentAlpha)
-            RenderSystem.blendFuncSeparate(
-                GlStateManager.SourceFactor.ONE,
-                GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-                GlStateManager.SourceFactor.ZERO,
-                GlStateManager.DestFactor.ONE
-            );
-        }
-        else {
-            RenderSystem.disableBlend();
-        }
-        
-        if (doEnableModifyAlpha) {
-            RenderSystem.colorMask(true, true, true, true);
-        }
-        else {
-            RenderSystem.colorMask(true, true, true, false);
-        }
-        
-        ShaderProgram shader = doUseAlphaBlend ?
-            CoreShaders.BLIT_SCREEN : BLIT_SCREEN_NOBLEND;
-        
-        Validate.notNull(shader, "shader is null");
-        
-        RenderSystem.setShader(shader);
-        CompiledShaderProgram compiledShaderProgram = RenderSystem.getShader();
-        Validate.notNull(compiledShaderProgram, "compiledShaderProgram is null");
-        
-        compiledShaderProgram.bindSampler("DiffuseSampler", textureProvider.getColorTextureId());
-        
-        BufferBuilder bufferBuilder = RenderSystem.renderThreadTesselator().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLIT_SCREEN);
-        bufferBuilder.addVertex(0.0f, 0.0f, 0.0f);
-        bufferBuilder.addVertex(1.0f, 0.0f, 0.0f);
-        bufferBuilder.addVertex(1.0f, 1.0f, 0.0f);
-        bufferBuilder.addVertex(0.0f, 1.0f, 0.0f);
-        BufferUploader.drawWithShader(bufferBuilder.buildOrThrow());
-        
-        compiledShaderProgram.clear();
-        
-        RenderSystem.clearShader();
-
-        RenderSystem.depthMask(true);
-        RenderSystem.colorMask(true, true, true, true);
-        
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        
-        CHelper.checkGlError();
+    public static final RenderPipeline PORTAL_AREA_MASK_FUSE_VIEW =
+        portalAreaPipelineBuilder("portal_area_mask_fuse_view", "portal_area_mask")
+            .withShaderDefine("FUSE_VIEW")
+            .withBindGroupLayout(IN_DEPTH_SAMPLER)
+            .withBindGroupLayout(IN_SAMPLER)
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .withDepthStencilState(OVERWRITE_DEPTH)
+            .build();
+    
+    /**
+     * Draw the view inside the portal onto the portal area.
+     */
+    public static final RenderPipeline PORTAL_DRAW_FB_IN_AREA =
+        portalAreaPipelineBuilder("portal_draw_fb_in_area", "portal_draw_fb_in_area")
+            .withBindGroupLayout(IN_SAMPLER)
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .withDepthStencilState(NEARER_OR_EQUAL)
+            .build();
+    
+    /**
+     * Same as {@link #PORTAL_DRAW_FB_IN_AREA} but the depth of the things inside the portal is kept.
+     */
+    public static final RenderPipeline PORTAL_DRAW_FB_IN_AREA_FUSE_VIEW =
+        portalAreaPipelineBuilder("portal_draw_fb_in_area_fuse_view", "portal_draw_fb_in_area")
+            .withShaderDefine("FUSE_VIEW")
+            .withBindGroupLayout(IN_SAMPLER)
+            .withBindGroupLayout(IN_DEPTH_SAMPLER)
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .withDepthStencilState(OVERWRITE_DEPTH)
+            .build();
+    
+    private static RenderPipeline.Builder portalAreaPipelineBuilder(String name, String fragmentShader) {
+        return RenderPipeline.builder()
+            .withLocation(McHelper.newIdentifier("immersive_portals", "pipeline/" + name))
+            .withVertexShader(McHelper.newIdentifier("immersive_portals", "core/portal_area"))
+            .withFragmentShader(McHelper.newIdentifier("immersive_portals", "core/" + fragmentShader))
+            .withBindGroupLayout(PORTAL_AREA_INFO)
+            .withVertexBinding(0, DefaultVertexFormat.POSITION)
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+            .withCull(true);
     }
     
     // it will remove the light sections that are marked to be removed
@@ -451,47 +136,112 @@ public class MyRenderHelper {
     }
     
     /**
-     * If we don't do this
-     * the future created in {@link SectionRenderDispatcher#uploadSectionLayer}
-     * may never complete
+     * Vanilla only uploads the section geometry of the current dimension.
      */
     public static void earlyRemoteUpload() {
         if (!ClientWorldLoader.getIsInitialized()) {
             return;
         }
         
-        ClientWorldLoader.WORLD_RENDERER_MAP.forEach((dim, worldRenderer) -> {
-            Validate.notNull(client.level, "client.level is null");
-            if (client.level.dimension() != dim) {
-                worldRenderer.getSectionRenderDispatcher().uploadAllPendingUploads();
+        for (LevelRenderer worldRenderer : ClientWorldLoader.WORLD_RENDERER_MAP.values()) {
+            SectionRenderDispatcher dispatcher = worldRenderer.sectionRenderDispatcher;
+            if (worldRenderer != client.levelRenderer && dispatcher != null) {
+                dispatcher.lock();
+                try {
+                    dispatcher.uploadTerrainBuffersToGpu();
+                }
+                finally {
+                    dispatcher.unlock();
+                }
             }
+        }
+    }
+    
+    public static void updateSectionsAfterRendering() {
+        if (!ClientWorldLoader.getIsInitialized()) {
+            return;
+        }
+        
+        ClientWorldLoader.WORLD_RENDERER_MAP.forEach((dimension, worldRenderer) -> {
+            if (worldRenderer.sectionRenderDispatcher == null) {
+                // not yet rendered
+                return;
+            }
+            
+            ((IEWorldRenderer) worldRenderer).ip_compileDeferredSections();
+            
+            if (worldRenderer != client.levelRenderer) {
+                consumeChunkChanges(
+                    ClientWorldLoader.getWorld(dimension),
+                    ClientWorldLoader.getWorldExtractor(dimension),
+                    worldRenderer
+                );
+            }
+            
+            resumeSectionCompiling(worldRenderer.sectionRenderDispatcher);
         });
+        
+        if (!IPCGlobal.earlyRemoteUpload) {
+            earlyRemoteUpload();
+        }
     }
     
-    public static void applyMirrorFaceCulling() {
-        glCullFace(GL_FRONT);
+    /**
+     * Vanilla updates {@link SectionOcclusionGraph} only when rendering the current dimension.
+     * The graphs of other dimensions also need to know the loaded chunks,
+     * otherwise some sections will be invisible after the player goes to that dimension.
+     */
+    private static void consumeChunkChanges(
+        ClientLevel world, LevelExtractor worldExtractor, LevelRenderer worldRenderer
+    ) {
+        if (worldExtractor.shouldResetLevelRenderData || worldRenderer.viewArea() == null) {
+            // the graph will be reset when being rendered for the first time
+            return;
+        }
+        
+        SectionOcclusionGraph graph = worldRenderer.sectionOcclusionGraph();
+        ClientChunkCache chunkCache = world.getChunkSource();
+        
+        graph.updateLoadedChunks(chunkCache.addedLoadedChunks(), chunkCache.removedLoadedChunks());
+        graph.updateEmptySections(chunkCache.addedEmptySections(), chunkCache.removedEmptySections());
+        chunkCache.flipUpdateTrackingSets();
+        
+        // the graph will be fully updated when the player goes to that dimension
+        SectionOcclusionGraph.GraphState graphState = graph.currentGraph.get();
+        if (graphState != null) {
+            graphState.sectionsToPropagateFrom.clear();
+        }
     }
     
-    public static void recoverFaceCulling() {
-        glCullFace(GL_BACK);
+    /**
+     * The section compiling tasks of all dimensions share the same buffers.
+     * When there is no free buffer, a task is put back into the queue.
+     * Vanilla then relies on another task of the same dimension to continue processing the queue after it finishes.
+     */
+    private static void resumeSectionCompiling(SectionRenderDispatcher dispatcher) {
+        int taskNum = Math.min(dispatcher.getCompileQueueSize(), dispatcher.getFreeBufferCount());
+        for (int i = 0; i < taskNum; i++) {
+            dispatcher.executor.execute(dispatcher::runTask);
+        }
     }
     
-    public static void clearAlphaTo1(RenderTarget mcFrameBuffer) {
-        mcFrameBuffer.bindWrite(true);
-        RenderSystem.colorMask(false, false, false, true);
-        RenderSystem.clearColor(0, 0, 0, 1.0f);
-        RenderSystem.clear(GL_COLOR_BUFFER_BIT);
-        RenderSystem.colorMask(true, true, true, true);
-    }
-    
-    public static void restoreViewPort() {
-        Minecraft client = Minecraft.getInstance();
-        GlStateManager._viewport(
-            0,
-            0,
-            client.getWindow().getWidth(),
-            client.getWindow().getHeight()
+    /**
+     * @return A slice of a transient buffer. It can only be used in the current frame.
+     */
+    public static GpuBufferSlice uploadUniform(ByteBuffer data) {
+        GpuDevice device = RenderSystem.getDevice();
+        return device.createCommandEncoder().transientMemory().uploadGpu(
+            data, device.getDeviceInfo().limits().minUniformOffsetAlignment(), GpuBuffer.USAGE_UNIFORM
         );
+    }
+    
+    public static void transformFogDistance(FogData fogData) {
+        fogData.environmentalStart = transformFogDistance(fogData.environmentalStart);
+        fogData.environmentalEnd = transformFogDistance(fogData.environmentalEnd);
+        fogData.renderDistanceStart = transformFogDistance(fogData.renderDistanceStart);
+        fogData.renderDistanceEnd = transformFogDistance(fogData.renderDistanceEnd);
+        fogData.skyEnd = transformFogDistance(fogData.skyEnd);
+        fogData.cloudEnd = transformFogDistance(fogData.cloudEnd);
     }
     
     public static float transformFogDistance(float value) {
@@ -514,108 +264,30 @@ public class MyRenderHelper {
         return value;
     }
     
-    private static boolean debugEnabled = false;
-    
-    @SuppressWarnings("OptionalGetWithoutIsPresent")
-    public static void debugFramebufferDepth() {
-        if (!debugEnabled) {
-            return;
-        }
-        debugEnabled = false;
+    /**
+     * Draw the framebuffer in GUI. The coordinates are in GUI scale.
+     */
+    public static void drawFramebufferWithBounds(
+        GuiGraphicsExtractor guiGraphics, RenderTarget textureProvider, boolean doUseAlphaBlend,
+        int xMin, int xMax, int yMin, int yMax
+    ) {
+        // this is used for rendering a FB onto screen when the FB contains translucent things
+        // the FB should initialize with zero color and zero alpha
+        // MC's default blend func is: color = srcColor * srcAlpha + dstColor * (1-srcAlpha)
+        // then the FB's rendered content would be fbColor = contentColor * contentAlpha
+        // we want the roughly same effect of rendering the translucent thing directly onto current FB, so we want:
+        // color = contentColor * contentAlpha + dstColor * (1-contentAlpha)
+        // color = fbColor * 1 + dstColor * (1-contentAlpha)
+        GuiPipeline pipeline = doUseAlphaBlend ?
+            GuiPipeline.TEXTURED_PREMULTIPLIED_ALPHA : GuiPipeline.OPAQUE_TEXTURED_BACKGROUND;
         
-        int width = client.getMainRenderTarget().width;
-        int height = client.getMainRenderTarget().height;
-        
-        
-        ByteBuffer directBuffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.LITTLE_ENDIAN);
-        
-        FloatBuffer floatBuffer = directBuffer.asFloatBuffer();
-        
-        glReadPixels(
-            0, 0, width, height,
-            GL_DEPTH_COMPONENT, GL_FLOAT, floatBuffer
+        guiGraphics.innerBlit(
+            pipeline,
+            Objects.requireNonNull(textureProvider.getColorTextureView()),
+            RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST),
+            xMin, yMin, xMax, yMax,
+            0, 1, 1, 0,
+            0xFFFFFFFF
         );
-        
-        float[] data = new float[width * height];
-        
-        floatBuffer.rewind();
-        floatBuffer.get(data);
-        
-        float maxValue = (float) IntStream.range(0, data.length)
-            .mapToDouble(i -> data[i]).max().getAsDouble();
-        float minValue = (float) IntStream.range(0, data.length)
-            .mapToDouble(i -> data[i]).min().getAsDouble();
-        
-        byte[] grayData = new byte[width * height];
-        for (int i = 0; i < data.length; i++) {
-            float datum = data[i];
-            
-            datum = (datum - minValue) / (maxValue - minValue);
-            
-            grayData[i] = (byte) (datum * 255);
-        }
-        
-        BufferedImage bufferedImage =
-            new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY);
-        
-        bufferedImage.setData(
-            Raster.createRaster(
-                bufferedImage.getSampleModel(),
-                new DataBufferByte(grayData, grayData.length), new Point()
-            )
-        );
-        
-        System.out.println("oops");
-    }
-    
-    public static void debugFramebufferColorRed() {
-        if (!debugEnabled) {
-            return;
-        }
-        debugEnabled = false;
-        
-        int width = client.getMainRenderTarget().width;
-        int height = client.getMainRenderTarget().height;
-        
-        
-        ByteBuffer directBuffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.LITTLE_ENDIAN);
-        
-        FloatBuffer floatBuffer = directBuffer.asFloatBuffer();
-        
-        glReadPixels(
-            0, 0, width, height,
-            GL_RED, GL_FLOAT, floatBuffer
-        );
-        
-        float[] data = new float[width * height];
-        
-        floatBuffer.rewind();
-        floatBuffer.get(data);
-        
-        float maxValue = (float) IntStream.range(0, data.length)
-            .mapToDouble(i -> data[i]).max().getAsDouble();
-        float minValue = (float) IntStream.range(0, data.length)
-            .mapToDouble(i -> data[i]).min().getAsDouble();
-        
-        byte[] grayData = new byte[width * height];
-        for (int i = 0; i < data.length; i++) {
-            float datum = data[i];
-            
-            datum = (datum - minValue) / (maxValue - minValue);
-            
-            grayData[i] = (byte) (datum * 255);
-        }
-        
-        BufferedImage bufferedImage =
-            new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY);
-        
-        bufferedImage.setData(
-            Raster.createRaster(
-                bufferedImage.getSampleModel(),
-                new DataBufferByte(grayData, grayData.length), new Point()
-            )
-        );
-        
-        System.out.println("oops");
     }
 }

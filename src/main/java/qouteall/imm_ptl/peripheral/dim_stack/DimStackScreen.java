@@ -4,7 +4,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -188,8 +188,7 @@ public class DimStackScreen extends Screen {
             ),
             GuiHelper.blankSpace(5),
             new GuiHelper.LayoutElement(false, 1, (from, to) -> {
-                dimListWidget.setSize(width, to - from);
-                dimListWidget.setPosition(0, from);
+                dimListWidget.updateSizeAndPosition(width, to - from, from);
             }),
             GuiHelper.blankSpace(5),
             new GuiHelper.LayoutElement(true, 20, (from, to) -> {
@@ -255,15 +254,15 @@ public class DimStackScreen extends Screen {
     }
     
     @Override
-    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        super.render(guiGraphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+        super.extractRenderState(guiGraphics);
         
         if (isEnabled) {
-            dimListWidget.render(guiGraphics, mouseX, mouseY, partialTick);
+            dimListWidget.extractRenderState(guiGraphics);
         }
         
         Font font = Minecraft.getInstance().font;
-        guiGraphics.drawString(
+        guiGraphics.text(
             font, this.title,
             20, 10, -1
         );
@@ -277,11 +276,11 @@ public class DimStackScreen extends Screen {
         else {
             toggleButton.setMessage(Component.translatable("imm_ptl.altius_toggle_false"));
         }
-        addDimensionButton.visible = isEnabled;
-        removeDimensionButton.visible = isEnabled;
-        editButton.visible = isEnabled;
-        loopButton.visible = isEnabled;
-        gravityModeButton.visible = isEnabled;
+        addDimensionButton.setVisible(isEnabled);
+        removeDimensionButton.setVisible(isEnabled);
+        editButton.setVisible(isEnabled);
+        loopButton.setVisible(isEnabled);
+        gravityModeButton.setVisible(isEnabled);
     }
     
     private void onAddEntry() {
@@ -301,7 +300,7 @@ public class DimStackScreen extends Screen {
         
         int insertingPosition = position + 1;
         
-        Minecraft.getInstance().setScreen(
+        Minecraft.getInstance().gui.setScreen(
             new SelectDimensionScreen(
                 this,
                 dimensionType -> {
@@ -333,7 +332,7 @@ public class DimStackScreen extends Screen {
             return;
         }
         
-        Minecraft.getInstance().setScreen(new DimStackEntryEditScreen(
+        Minecraft.getInstance().gui.setScreen(new DimStackEntryEditScreen(
             this, selected,
             () -> {
                 int newlyChangingEntryIndex = dimListWidget.children().indexOf(selected);

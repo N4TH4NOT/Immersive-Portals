@@ -1,16 +1,14 @@
 package qouteall.imm_ptl.core.render.context_management;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.Camera;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import qouteall.imm_ptl.core.IPGlobal;
-import qouteall.imm_ptl.core.ducks.IECamera;
 
 import java.util.List;
 import java.util.Stack;
@@ -110,30 +108,15 @@ public class WorldRenderInfo {
         renderingDescCache = null;
     }
     
-    public static void adjustCameraPos(Camera camera) {
-        if (!renderInfoStack.isEmpty()) {
-            WorldRenderInfo currWorldRenderInfo = getTopRenderInfo();
-            ((IECamera) camera).portal_setPos(currWorldRenderInfo.cameraPos);
-        }
-    }
-    
-    public static void applyAdditionalTransformations(PoseStack matrixStack) {
+    public static void applyAdditionalTransformations(Matrix4f viewMatrix) {
         for (WorldRenderInfo worldRenderInfo : renderInfoStack) {
             if (worldRenderInfo.overwriteCameraTransformation) {
-                matrixStack.last().pose().identity();
-                matrixStack.last().normal().identity();
+                viewMatrix.identity();
             }
             
             Matrix4f matrix = worldRenderInfo.cameraTransformation;
             if (matrix != null) {
-                matrixStack.last().pose().mul(matrix);
-                
-                Matrix3f normalMatrixMult = new Matrix3f(matrix);
-                // make its determinant 1, so it won't scale the normal vector
-                normalMatrixMult.scale(
-                    (float) Math.pow(1.0 / Math.abs(normalMatrixMult.determinant()), 1.0 / 3)
-                );
-                matrixStack.last().normal().mul(normalMatrixMult);
+                viewMatrix.mul(matrix);
             }
         }
     }
@@ -149,6 +132,22 @@ public class WorldRenderInfo {
     
     public static int getRenderingLayer() {
         return renderInfoStack.size();
+    }
+    
+    /**
+     * @return Whether the dimension is being rendered by a view that the current view is nested in,
+     * or it's the dimension of the outermost view
+     */
+    public static boolean isUsedByOuterView(ResourceKey<Level> dimension) {
+        if (dimension == RenderStates.originalPlayerDimension) {
+            return true;
+        }
+        for (int i = 0; i < renderInfoStack.size() - 1; i++) {
+            if (renderInfoStack.get(i).world.dimension() == dimension) {
+                return true;
+            }
+        }
+        return false;
     }
     
     // for example rendering portal B inside portal A will always have the same rendering description

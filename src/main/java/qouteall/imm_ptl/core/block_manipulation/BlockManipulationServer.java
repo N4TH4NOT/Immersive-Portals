@@ -7,19 +7,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.util.Tuple;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -34,6 +36,7 @@ import qouteall.imm_ptl.core.network.PacketRedirection;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalUtils;
 import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
+import qouteall.q_misc_util.my_util.Tuple;
 
 import java.util.List;
 import java.util.function.Predicate;
@@ -102,7 +105,7 @@ public class BlockManipulationServer {
         BlockHitResult blockHitResult
     ) {
         Direction side = blockHitResult.getDirection();
-        Vec3 sideVec = Vec3.atLowerCornerOf(side.getNormal());
+        Vec3 sideVec = Vec3.atLowerCornerOf(side.getUnitVec3i());
         BlockPos hitPos = blockHitResult.getBlockPos();
         Vec3 hitCenter = Vec3.atCenterOf(hitPos);
         
@@ -146,8 +149,8 @@ public class BlockManipulationServer {
             FriendlyByteBuf buf = IPMcHelper.bytesToBuf(packetBytes);
             ServerboundPlayerActionPacket packet = ServerboundPlayerActionPacket.STREAM_CODEC.decode(buf);
             
-            ServerLevel world = player.server.getLevel(dimension);
-            Validate.notNull(world, "missing %s", dimension.location());
+            ServerLevel world = player.level().getServer().getLevel(dimension);
+            Validate.notNull(world, "missing %s", dimension.identifier());
             
             withRedirect(
                 new Context(world, null),
@@ -169,15 +172,34 @@ public class BlockManipulationServer {
             FriendlyByteBuf buf = IPMcHelper.bytesToBuf(packetBytes);
             ServerboundUseItemOnPacket packet = ServerboundUseItemOnPacket.STREAM_CODEC.decode(buf);
             
-            ServerLevel world = player.server.getLevel(dimension);
-            Validate.notNull(world, "missing %s", dimension.location());
+            ServerLevel world = player.level().getServer().getLevel(dimension);
+            Validate.notNull(world, "missing %s", dimension.identifier());
             
             withRedirect(
-                new Context(world, packet.getHitResult()),
+                new Context(world, packet.hitResult()),
                 () -> {
                     doProcessUseItemOn(world, player, packet);
                 }
             );
+        }
+        
+        /**
+         * Vanilla handles block picking on the server side since 1.21.4.
+         * {@link qouteall.imm_ptl.core.mixin.client.interaction.MixinMultiPlayerGameMode#ip_redirectPacket}
+         */
+        @SuppressWarnings("JavadocReference")
+        public static void processPickItemFromBlockPacket(
+            ServerPlayer player,
+            ResourceKey<Level> dimension,
+            byte[] packetBytes
+        ) {
+            FriendlyByteBuf buf = IPMcHelper.bytesToBuf(packetBytes);
+            ServerboundPickItemFromBlockPacket packet = ServerboundPickItemFromBlockPacket.STREAM_CODEC.decode(buf);
+            
+            ServerLevel world = player.level().getServer().getLevel(dimension);
+            Validate.notNull(world, "missing %s", dimension.identifier());
+            
+            doProcessPickItemFromBlock(world, player, packet);
         }
     }
     
@@ -218,7 +240,7 @@ public class BlockManipulationServer {
         if (isAttackingAction(action)) {
             player.gameMode.handleBlockBreakAction(
                 blockPos, action, packet.getDirection(),
-                world.getMaxBuildHeight(), packet.getSequence()
+                world.getMaxY(), packet.getSequence()
             );
             player.connection.ackBlockChangesUpTo(packet.getSequence());
         }
@@ -237,9 +259,9 @@ public class BlockManipulationServer {
     private static void doProcessUseItemOn(
         ServerLevel world, ServerPlayer player, ServerboundUseItemOnPacket packet
     ) {
-        player.connection.ackBlockChangesUpTo(packet.getSequence());
-        InteractionHand hand = packet.getHand();
-        BlockHitResult blockHitResult = packet.getHitResult();
+        player.connection.ackBlockChangesUpTo(packet.sequence());
+        InteractionHand hand = packet.hand();
+        BlockHitResult blockHitResult = packet.hitResult();
         ResourceKey<Level> dimension = world.dimension();
         
         ItemStack itemStack = player.getItemInHand(hand);
@@ -257,6 +279,7 @@ public class BlockManipulationServer {
                 return;
             }
             
+            SwingAnimation swingAnimation = itemStack.getInteractAnimation();
             InteractionResult actionResult = player.gameMode.useItemOn(
                 player,
                 world,
@@ -264,8 +287,11 @@ public class BlockManipulationServer {
                 hand,
                 blockHitResult
             );
-            if (actionResult.shouldSwing()) {
-                player.swing(hand, true);
+            if (actionResult instanceof InteractionResult.Success success && success.shouldSwing()) {
+                player.swingAndResetAttackStrength(
+                    hand, swingAnimation,
+                    success.swingSource() != InteractionResult.SwingSource.PREDICTED
+                );
             }
         }
         
@@ -276,12 +302,42 @@ public class BlockManipulationServer {
         );
         
         BlockPos offseted = blockPos.relative(direction);
-        if (offseted.getY() >= world.getMinBuildHeight() && offseted.getY() < world.getMaxBuildHeight()) {
+        if (offseted.getY() >= world.getMinY() && offseted.getY() <= world.getMaxY()) {
             PacketRedirection.sendRedirectedMessage(
                 player,
                 dimension,
                 new ClientboundBlockUpdatePacket(world, offseted)
             );
+        }
+    }
+    
+    /**
+     * {@link ServerGamePacketListenerImpl#handlePickItemFromBlock(ServerboundPickItemFromBlockPacket)}
+     */
+    @IPVanillaCopy
+    private static void doProcessPickItemFromBlock(
+        ServerLevel world, ServerPlayer player, ServerboundPickItemFromBlockPacket packet
+    ) {
+        BlockPos blockPos = packet.pos();
+        
+        if (!canPlayerReach(world.dimension(), player, blockPos)) {
+            LOGGER.error("Reject cross-portal action {} {} {}", player, world, blockPos);
+            return;
+        }
+        
+        if (!world.isLoaded(blockPos)) {
+            return;
+        }
+        
+        BlockState blockState = world.getBlockState(blockPos);
+        boolean includeData = player.hasInfiniteMaterials() && packet.includeData();
+        ItemStack itemStack = blockState.getCloneItemStack(world, blockPos, includeData);
+        if (!itemStack.isEmpty()) {
+            if (includeData) {
+                ServerGamePacketListenerImpl.addBlockDataToItem(blockState, world, blockPos, itemStack);
+            }
+            
+            player.connection.tryPickItem(itemStack);
         }
     }
     

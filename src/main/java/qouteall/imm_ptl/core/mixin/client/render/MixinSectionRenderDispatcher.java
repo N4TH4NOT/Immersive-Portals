@@ -1,47 +1,37 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
-import net.minecraft.client.renderer.RenderBuffers;
-import net.minecraft.client.renderer.SectionBufferBuilderPool;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
-import qouteall.imm_ptl.core.ClientWorldLoader;
-import qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumInterface;
-import qouteall.imm_ptl.core.mixin.client.render.optimization.MixinSectionBufferBuilderPack;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+import qouteall.imm_ptl.core.render.TerrainBufferSize;
 
+/**
+ * Vanilla allocates big buffers because it only has one of these.
+ * There is one for every loaded dimension with this mod.
+ */
 @Mixin(SectionRenderDispatcher.class)
 public class MixinSectionRenderDispatcher {
-    @Shadow
-    @Final
-    private SectionBufferBuilderPool bufferPool;
-    
-    /**
-     * When loading multiple client dimensions at the same time,
-     * there will be multiple {@link SectionRenderDispatcher} instances.
-     * They cannot share one {@link SectionBufferBuilderPool} instance because
-     * that type is not thread-safe.
-     * In {@link MixinSectionBufferBuilderPack} it reduces the initial size of the buffer
-     * to reduce memory overhead.
-     * This is not enabled in Sodium as Sodium does not use this.
-     */
-    @Redirect(
+    @ModifyArg(
         method = "<init>",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/RenderBuffers;sectionBufferPool()Lnet/minecraft/client/renderer/SectionBufferBuilderPool;"
+            target = "Lcom/mojang/blaze3d/vertex/StagingBuffer;create(Ljava/lang/String;Lcom/mojang/renderpearl/api/device/GpuDevice;I)Lcom/mojang/blaze3d/vertex/StagingBuffer;"
         )
     )
-    private SectionBufferBuilderPool redirectSectionBufferBuilderPool(RenderBuffers instance) {
-        if (ClientWorldLoader.getIsCreatingClientWorld()
-            && !SodiumInterface.invoker.isSodiumPresent()
-        ) {
-            int processors = Runtime.getRuntime().availableProcessors();
-            return SectionBufferBuilderPool.allocate(processors);
-        }
-        
-        return instance.sectionBufferPool();
+    private int modifyStagingBufferSize(int size) {
+        return TerrainBufferSize.getStagingBufferSize(size);
+    }
+    
+    @ModifyArg(
+        method = "lambda$new$0",
+        at = @At(
+            value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/vertex/UberGpuBuffer;<init>(Ljava/lang/String;IIILcom/mojang/blaze3d/vertex/StagingBuffer;)V"
+        ),
+        index = 2
+    )
+    private int modifyHeapSize(int size) {
+        return TerrainBufferSize.getHeapSize(size);
     }
 }

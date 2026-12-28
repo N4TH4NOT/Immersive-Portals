@@ -1,226 +1,143 @@
 package qouteall.imm_ptl.core.render;
 
-import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.CompiledShaderProgram;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
-import org.joml.Vector4f;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL20;
-import qouteall.imm_ptl.core.CHelper;
+import org.joml.Matrix4fc;
+import org.joml.Vector4d;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPGlobal;
-import qouteall.imm_ptl.core.ducks.IEShader;
-import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.q_misc_util.my_util.Plane;
 
+/**
+ * When rendering the world inside portal, the things between the camera and the portal destination should not be rendered.
+ * The clipping is done by moving the near plane of the projection onto the clipping plane.
+ * (Then it does not need to change every shader and does not rely on the graphics backend supporting custom clip distance.
+ * It has the same effect as a custom clipping plane, except that the depth values are also changed.)
+ */
+@Environment(EnvType.CLIENT)
 public class FrontClipping {
-    private static final Minecraft client = Minecraft.getInstance();
-    private static double[] activeClipPlaneEquationBeforeModelView;
-    private static double[] activeClipPlaneAfterModelView;
     
-    public static boolean isClippingEnabled = false;
-    
+    /**
+     * The clipping plane is slightly moved backward, to avoid clipping the blocks that touch the clipping plane.
+     */
     public static final double ADJUSTMENT = 0.01;
     
-    public static void disableClipping() {
-        if (IPGlobal.enableClippingMechanism) {
-            if (isClippingEnabled) {
-                GL11.glDisable(GL11.GL_CLIP_PLANE0);
-                isClippingEnabled = false;
-            }
-        }
-    }
+    /**
+     * When the camera is very close to the clipping plane, a moved near plane would harm depth precision.
+     */
+    private static final double MIN_DISTANCE = 0.02;
     
-    private static void enableClipping() {
-        if (IPGlobal.enableClippingMechanism) {
-            if (!isClippingEnabled) {
-                GL11.glEnable(GL11.GL_CLIP_PLANE0);
-                isClippingEnabled = true;
-            }
-        }
-    }
-    
-    public static void updateInnerClipping(PoseStack matrixStack) {
-        Matrix4f modelView = matrixStack.last().pose();
-        updateInnerClipping(modelView);
-    }
-    
-    public static void updateInnerClipping(Matrix4f modelView) {
-        if (PortalRendering.isRendering()) {
-            setupInnerClipping(
-                PortalRendering.getActiveClippingPlane(),
-                modelView, 0
-            );
-        }
-        else {
-            disableClipping();
-        }
-    }
-    
-    // NOTE the actual clipping plane is related to current model view matrix
-    public static void setupInnerClipping(
-        Plane clipping, Matrix4f modelView, double adjustment
-    ) {
-        if (!IPCGlobal.useFrontClipping) {
+    /**
+     * @param projection The projection matrix that contains the view bobbing. It will be modified.
+     * @param viewMatrix The matrix that converts from the world coordinate relative to the camera to the view coordinate.
+     */
+    public static void applyInnerClipping(Matrix4f projection, Matrix4fc viewMatrix, Vec3 cameraPos) {
+        if (IrisInterface.invoker.isShaders()) {
+            // it's done in the shaders
             return;
         }
         
-        // Note: the normal of plane points to the non-clipped side
+        Vector4d equation = getInnerClipEquation(cameraPos);
         
-        if (clipping != null) {
-            activeClipPlaneEquationBeforeModelView =
-                getClipEquationInner(clipping.pos(), clipping.normal(), adjustment);
-            activeClipPlaneAfterModelView =
-                transformClipEquation(activeClipPlaneEquationBeforeModelView, modelView);
-            
-            enableClipping();
-        }
-        else {
-            activeClipPlaneEquationBeforeModelView = null;
-            disableClipping();
-        }
-    }
-    
-    private static double[] transformClipEquation(
-        double[] equation, Matrix4f modelView
-    ) {
-        Vector4f eq =
-            new Vector4f((float) equation[0], (float) equation[1], (float) equation[2], (float) equation[3]);
-        Matrix4f m = new Matrix4f(modelView);
-        m.invert();
-        m.transpose();
-        m.transform(eq);
-        return new double[]{eq.x(), eq.y(), eq.z(), eq.w()};
-    }
-    
-    private static double[] getClipEquationInner(
-        Vec3 clippingPoint, Vec3 clippingDirection, double correction
-    ) {
-        Vec3 cameraPos = CHelper.getCurrentCameraPos();
-        
-        Vec3 planeNormal = clippingDirection;
-        
-        Vec3 portalPos = clippingPoint
-            .add(planeNormal.scale(correction))
-            .subtract(cameraPos);
-        
-        //equation: planeNormal * p + c > 0
-        //-planeNormal * portalCenter = c
-        double c = planeNormal.scale(-1).dot(portalPos);
-        
-        return new double[]{
-            planeNormal.x, planeNormal.y, planeNormal.z, c
-        };
-    }
-    
-    public static void setupOuterClipping(PoseStack matrixStack, Portal portal) {
-        if (!IPCGlobal.useFrontClipping) {
+        if (equation == null) {
             return;
         }
         
-        double[] clipEquationOuter = getClipEquationOuter(portal);
+        // a plane equation is transformed by the inverse transpose
+        new Matrix4d(viewMatrix).invert().transpose().transform(equation);
         
-        if (clipEquationOuter != null) {
-            activeClipPlaneEquationBeforeModelView = clipEquationOuter;
-            activeClipPlaneAfterModelView = transformClipEquation(
-                activeClipPlaneEquationBeforeModelView, matrixStack.last().pose()
-            );
-            enableClipping();
-        }
-        else {
-            activeClipPlaneEquationBeforeModelView = null;
-            disableClipping();
-        }
+        moveNearPlane(projection, equation, RenderSystem.getDevice().getDeviceInfo().isZZeroToOne());
     }
     
-    // "double @Nullable []" is weird...
-    private static double @Nullable [] getClipEquationOuter(Portal portal) {
-        @Nullable Plane outerClipping = portal.getPortalShape()
-            .getOuterClipping(portal.getThisSideState());
-        
-        if (outerClipping == null) {
+    /**
+     * @return The equation of the clipping plane of the view that's being rendered,
+     * in the coordinate whose origin is the camera. Null if there is no clipping.
+     */
+    public static @Nullable Vector4d getInnerClipEquation(Vec3 cameraPos) {
+        if (!IPCGlobal.useFrontClipping || !IPGlobal.enableClippingMechanism) {
             return null;
         }
         
-        Vec3 planeNormal = outerClipping.normal();
+        if (!PortalRendering.isRendering()) {
+            return null;
+        }
         
-        Vec3 cameraPos = client.gameRenderer.getMainCamera().getPosition();
+        Plane clipping = PortalRendering.getActiveClippingPlane();
         
-        Vec3 portalPos = outerClipping.pos()
+        return clipping == null ? null : getClipEquation(clipping, cameraPos, -ADJUSTMENT);
+    }
+    
+    /**
+     * @param adjustment The distance to move the plane along its normal
+     * @return The equation of the plane in the coordinate whose origin is the camera.
+     * It's positive on the non-clipped side. The normal of the plane points to the non-clipped side.
+     */
+    public static Vector4d getClipEquation(
+        Plane clipping, Vec3 cameraPos, double adjustment
+    ) {
+        Vec3 planeNormal = clipping.normal();
+        
+        Vec3 planePos = clipping.pos()
+            .add(planeNormal.scale(adjustment))
             .subtract(cameraPos);
         
         //equation: planeNormal * p + c > 0
-        //-planeNormal * portalCenter = c
-        double c = planeNormal.scale(-1).dot(portalPos);
+        //-planeNormal * planePos = c
+        double c = -planeNormal.dot(planePos);
         
-        return new double[]{
-            planeNormal.x, planeNormal.y, planeNormal.z, c
-        };
+        return new Vector4d(planeNormal.x, planeNormal.y, planeNormal.z, c);
     }
     
-    public static double[] getActiveClipPlaneEquationBeforeModelView() {
-        return activeClipPlaneEquationBeforeModelView;
-    }
-    
-    public static double[] getActiveClipPlaneEquationAfterModelView() {
-        return activeClipPlaneAfterModelView;
-    }
-    
-    public static void updateClippingEquationUniformForCurrentShader(
-        boolean isRenderingEntities
-    ) {
-        if (!IPGlobal.enableClippingMechanism) {
+    /**
+     * Same as "Oblique View Frustum Depth Projection and Clipping" by Eric Lengyel, for reversed depth.
+     *
+     * @param plane      The equation of the plane in the coordinate that the projection takes.
+     * @param zZeroToOne Whether the normalized depth is from 0 to 1 or from -1 to 1. The far plane is at the lowest value.
+     */
+    public static void moveNearPlane(Matrix4f projection, Vector4d plane, boolean zZeroToOne) {
+        Matrix4d inverse = new Matrix4d(projection).invert();
+        
+        // the view bobbing moves the camera
+        @Nullable Vector4d actualCameraPos = getCameraPosFromInverseProjection(inverse);
+        if (actualCameraPos != null && plane.dot(actualCameraPos) > -MIN_DISTANCE) {
+            // the plane is behind the camera or is near the camera
             return;
         }
         
-        CompiledShaderProgram shader = RenderSystem.getShader();
-        
-        if (shader == null) {
+        // The far plane will intersect with the original far plane at the farthest corner of the non-clipped area
+        Vector4d planeInClipSpace = new Matrix4d(inverse).transpose().transform(new Vector4d(plane));
+        double farDepth = zZeroToOne ? 0 : -1;
+        double cornerDistance = Math.abs(planeInClipSpace.x) + Math.abs(planeInClipSpace.y)
+            + planeInClipSpace.z * farDepth + planeInClipSpace.w;
+        if (cornerDistance <= 0) {
+            // everything is clipped
             return;
         }
+        double scale = (zZeroToOne ? 1 : 2) / cornerDistance;
         
-        int uniformLocation = ((IEShader) shader).ip_getClippingEquationUniformLocation();
-        if (uniformLocation != -1) {
-            if (isClippingEnabled) {
-                double[] equation = activeClipPlaneEquationBeforeModelView;
-//                double[] equation = isRenderingEntities ? activeClipPlaneAfterModelView : activeClipPlaneEquationBeforeModelView;
-//                clippingEquationUniform.set(
-//                    (float) equation[0], (float) equation[1],
-//                    (float) equation[2], (float) equation[3]
-//                );
-                GL20.glUniform4f(
-                    uniformLocation,
-                    (float) equation[0], (float) equation[1],
-                    (float) equation[2], (float) equation[3]
-                );
-            }
-            else {
-                GL20.glUniform4f(uniformLocation, 0, 0, 0, 1);
-//                clippingEquationUniform.set(0f, 0f, 0f, 1f);
-            }
-        }
+        // near plane: clipZ = clipW, which means scale * plane = 0
+        projection.m02((float) (projection.m03() - scale * plane.x));
+        projection.m12((float) (projection.m13() - scale * plane.y));
+        projection.m22((float) (projection.m23() - scale * plane.z));
+        projection.m32((float) (projection.m33() - scale * plane.w));
+        projection.determineProperties();
     }
     
-    public static void unsetClippingUniform() {
-        if (!IPGlobal.enableClippingMechanism) {
-            return;
+    /**
+     * @return null for orthographic projection
+     */
+    private static @Nullable Vector4d getCameraPosFromInverseProjection(Matrix4d inverseProjection) {
+        Vector4d result = inverseProjection.transform(new Vector4d(0, 0, 1, 0));
+        if (Math.abs(result.w) < 1.0E-6) {
+            return null;
         }
-        
-        CompiledShaderProgram shader = RenderSystem.getShader();
-        
-        if (shader == null) {
-            return;
-        }
-        
-        int uniformLocation = ((IEShader) shader).ip_getClippingEquationUniformLocation();
-        if (uniformLocation != -1) {
-            GL20.glUniform4f(uniformLocation, 0, 0, 0, 1);
-        }
+        return result.div(result.w);
     }
 }

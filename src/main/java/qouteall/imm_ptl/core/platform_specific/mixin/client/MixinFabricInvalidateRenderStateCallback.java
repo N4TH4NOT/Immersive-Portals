@@ -1,24 +1,42 @@
 package qouteall.imm_ptl.core.platform_specific.mixin.client;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.fabricmc.fabric.api.client.rendering.v1.InvalidateRenderStateCallback;
+import net.fabricmc.fabric.api.event.Event;
+import net.fabricmc.fabric.api.event.EventFactory;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 
-@Pseudo
 @Mixin(value = InvalidateRenderStateCallback.class, remap = false)
 public interface MixinFabricInvalidateRenderStateCallback {
-    @Inject(
-        method = "lambda$static$0",
-        at = @At("HEAD"),
-        cancellable = true
+    /**
+     * Creating the renderer of a remote dimension is not a reload of the current one.
+     * Don't invoke the event in that case.
+     */
+    @WrapOperation(
+        method = "<clinit>",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/fabricmc/fabric/api/event/EventFactory;create(Ljava/lang/Class;)Lnet/fabricmc/fabric/api/event/Event;"
+        )
     )
-    private static void onInvokeEvent(InvalidateRenderStateCallback[] event, CallbackInfo ci) {
-        if (ClientWorldLoader.getIsCreatingClientWorld()) {
-            ci.cancel();
-        }
+    private static Event<InvalidateRenderStateCallback> wrapCreateEvent(
+        Class<InvalidateRenderStateCallback> type,
+        Operation<Event<InvalidateRenderStateCallback>> original
+    ) {
+        return EventFactory.createArrayBacked(
+            type,
+            listeners -> () -> {
+                if (ClientWorldLoader.getIsCreatingClientWorld()) {
+                    return;
+                }
+                
+                for (InvalidateRenderStateCallback listener : listeners) {
+                    listener.onInvalidate();
+                }
+            }
+        );
     }
 }

@@ -1,147 +1,323 @@
 package qouteall.imm_ptl.core.render;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.buffers.Std140Builder;
+import com.mojang.blaze3d.buffers.Std140SizeCalculator;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.buffers.TransientMemory;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
-import qouteall.imm_ptl.core.CHelper;
-import qouteall.imm_ptl.core.IPGlobal;
+import org.joml.Matrix4fc;
+import org.joml.Vector4d;
+import org.joml.Vector4f;
+import org.lwjgl.system.MemoryStack;
+import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
+import qouteall.q_misc_util.my_util.Plane;
 import qouteall.q_misc_util.my_util.TriangleConsumer;
 
-import java.util.Objects;
+import java.nio.ByteBuffer;
 
+/**
+ * The world inside a portal is rendered into another render target and then gets drawn onto the portal area.
+ * <p>
+ * Only the visible portal area of that render target is rendered.
+ * There is no stencil buffer. The depth buffer does the same thing:
+ * outside of the visible portal area the depth is the nearest, so that nothing can be drawn there.
+ */
+@Environment(EnvType.CLIENT)
 public class ViewAreaRenderer {
+    private static final Minecraft client = Minecraft.getInstance();
     
-    public static void renderPortalArea(
-        Portal portal, Vec3 fogColor,
-        Matrix4f modelViewMatrix, Matrix4f projectionMatrix,
-        boolean doFaceCulling, boolean doModifyColor,
-        boolean doModifyDepth, boolean doClip
+    private static final int PORTAL_AREA_UBO_SIZE = new Std140SizeCalculator()
+        .putMat4f().putMat4f().putVec4().putVec4().putFloat().putFloat()
+        .get();
+    
+    /**
+     * Minecraft uses reversed depth
+     */
+    private static final float NEAREST_DEPTH = 1.0f;
+    
+    /**
+     * @param viewMatrix       Converts the world coordinate relative to the camera to the view coordinate
+     * @param projectionMatrix {@link RenderStates#levelProjectionMatrix}
+     * @param clippingPlane    The inner clipping plane of the portal that this view is in
+     * @param isFlipped        The view inside a mirror is rendered with being horizontally flipped.
+     *                         {@link MyGameRenderer}
+     */
+    public record RenderedView(
+        RenderTarget renderTarget,
+        Vec3 cameraPos,
+        Matrix4fc viewMatrix,
+        Matrix4fc projectionMatrix,
+        @Nullable Plane clippingPlane,
+        boolean isFlipped
     ) {
-        
-        if (doFaceCulling) {
-            GlStateManager._enableCull();
-        }
-        else {
-            GlStateManager._disableCull();
-        }
-        
-        if (portal.isFuseView() && IPGlobal.maxPortalLayer != 0) {
-            GlStateManager._colorMask(false, false, false, false);
-        }
-        else {
-            if (!doModifyColor) {
-                GlStateManager._colorMask(false, false, false, false);
-            }
-            else {
-                GlStateManager._colorMask(true, true, true, true);
-            }
+        /**
+         * @return The view that's currently being rendered
+         */
+        public static RenderedView getCurrent() {
+            CameraRenderState cameraState =
+                client.gameRenderer.gameRenderState.levelRenderState.cameraRenderState;
+            
+            return new RenderedView(
+                client.gameRenderer.mainRenderTarget,
+                cameraState.pos,
+                new Matrix4f(cameraState.viewRotationMatrix),
+                new Matrix4f(RenderStates.levelProjectionMatrix),
+                PortalRendering.isRendering() ? PortalRendering.getActiveClippingPlane() : null,
+                PortalRendering.isRenderingOddNumberOfMirrors()
+            );
         }
         
-        if (doModifyDepth) {
-            if (portal.isFuseView()) {
-                GlStateManager._depthMask(false);
-            }
-            else {
-                GlStateManager._depthMask(true);
-            }
+        public RenderedView withRenderTarget(RenderTarget newRenderTarget) {
+            return new RenderedView(
+                newRenderTarget, cameraPos, viewMatrix, projectionMatrix, clippingPlane, isFlipped
+            );
         }
-        else {
-            GlStateManager._depthMask(false);
-        }
-        
-        boolean shouldReverseCull = PortalRendering.isRenderingOddNumberOfMirrors();
-        if (shouldReverseCull) {
-            MyRenderHelper.applyMirrorFaceCulling();
-        }
-        
-        if (doClip) {
-            if (PortalRendering.isRendering()) {
-                FrontClipping.setupInnerClipping(
-                    PortalRendering.getActiveClippingPlane(),
-                    modelViewMatrix, 0  // don't do adjustment
-                );
-            }
-        }
-        else {
-            FrontClipping.disableClipping();
-        }
-        
-        GlStateManager._enableDepthTest();
-        
-        CHelper.enableDepthClamp();
-        
-        ShaderInstance shader = MyRenderHelper.portalAreaShader;
-        RenderSystem.setShader(() -> shader);
-        
-        shader.MODEL_VIEW_MATRIX.set(modelViewMatrix);
-        shader.PROJECTION_MATRIX.set(projectionMatrix);
-        
-        FrontClipping.updateClippingEquationUniformForCurrentShader(false);
-        
-        shader.apply();
-        
-        ViewAreaRenderer.buildPortalViewAreaTrianglesBuffer(
-            fogColor,
-            portal,
-            CHelper.getCurrentCameraPos(),
-            RenderStates.getPartialTick()
-        );
-        
-        shader.clear();
-        
-        GlStateManager._enableCull();
-        CHelper.disableDepthClamp();
-        
-        GlStateManager._colorMask(true, true, true, true);
-        GlStateManager._depthMask(true);
-        
-        if (shouldReverseCull) {
-            MyRenderHelper.recoverFaceCulling();
-        }
-        
-        if (PortalRendering.isRendering()) {
-            FrontClipping.disableClipping();
-        }
-        
-        CHelper.checkGlError();
     }
     
-    public static void buildPortalViewAreaTrianglesBuffer(
-        Vec3 fogColor, Portal portal,
-        Vec3 cameraPos, float partialTick
+    /**
+     * The area of a portal that is being seen from the outer view.
+     *
+     * @param flippedVertices The same triangles in the opposite winding order
+     */
+    public record PortalArea(
+        Portal portal,
+        RenderedView outerView,
+        GpuBufferSlice vertices,
+        GpuBufferSlice flippedVertices,
+        int vertexCount
+    ) {}
+    
+    /**
+     * @return null if the portal has no area to render
+     */
+    public static @Nullable PortalArea createPortalArea(Portal portal, RenderedView outerView) {
+        FloatArrayList vertexPositions = new FloatArrayList();
+        FloatArrayList flippedVertexPositions = new FloatArrayList();
+        
+        Vec3 originRelativeToCamera = portal.getOriginPos().subtract(outerView.cameraPos());
+        
+        boolean needsFlippedVertices = portal instanceof Mirror;
+        
+        portal.renderViewAreaMesh(
+            originRelativeToCamera,
+            (p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y, p2z) -> {
+                addVertex(vertexPositions, p0x, p0y, p0z);
+                addVertex(vertexPositions, p1x, p1y, p1z);
+                addVertex(vertexPositions, p2x, p2y, p2z);
+                
+                if (needsFlippedVertices) {
+                    addVertex(flippedVertexPositions, p0x, p0y, p0z);
+                    addVertex(flippedVertexPositions, p2x, p2y, p2z);
+                    addVertex(flippedVertexPositions, p1x, p1y, p1z);
+                }
+            }
+        );
+        
+        if (vertexPositions.isEmpty()) {
+            return null;
+        }
+        
+        GpuBufferSlice vertices = uploadVertices(vertexPositions);
+        return new PortalArea(
+            portal, outerView,
+            vertices,
+            needsFlippedVertices ? uploadVertices(flippedVertexPositions) : vertices,
+            vertexPositions.size() / 3
+        );
+    }
+    
+    private static void addVertex(FloatArrayList list, double x, double y, double z) {
+        list.add((float) x);
+        list.add((float) y);
+        list.add((float) z);
+    }
+    
+    private static GpuBufferSlice uploadVertices(FloatArrayList vertexPositions) {
+        TransientMemory transientMemory = RenderSystem.getDevice().createCommandEncoder().transientMemory();
+        ByteBuffer buffer = transientMemory.allocateCpu((long) vertexPositions.size() * Float.BYTES, Float.BYTES);
+        buffer.asFloatBuffer().put(vertexPositions.elements(), 0, vertexPositions.size());
+        return transientMemory.uploadGpu(buffer, Float.BYTES, GpuBuffer.USAGE_VERTEX);
+    }
+    
+    /**
+     * Fill the portal area with one color.
+     */
+    public static void fillPortalArea(PortalArea portalArea, Vec3 color) {
+        RenderedView outerView = portalArea.outerView();
+        
+        GpuBufferSlice uniform = uploadUniform(
+            outerView, new Matrix4f(),
+            new Vector4f((float) color.x, (float) color.y, (float) color.z, 1.0f),
+            false, false
+        );
+        
+        try (RenderPass renderPass = createRenderPass("Portal area", outerView.renderTarget())) {
+            draw(renderPass, MyRenderHelper.PORTAL_AREA, uniform, portalArea.vertices(), portalArea.vertexCount());
+        }
+    }
+    
+    /**
+     * Make only the visible portal area of the inner view be able to be rendered.
+     * It must be called before rendering anything in the inner view.
+     */
+    public static void prepareInnerView(PortalArea portalArea, RenderedView innerView) {
+        RenderedView outerView = portalArea.outerView();
+        RenderTarget outerTarget = outerView.renderTarget();
+        RenderTarget innerTarget = innerView.renderTarget();
+        boolean isFuseView = portalArea.portal().isFuseView();
+        boolean flips = outerView.isFlipped() != innerView.isFlipped();
+        
+        GpuBufferSlice uniform = uploadUniform(
+            outerView, getDepthTransformation(outerView, innerView), new Vector4f(), flips, flips
+        );
+        
+        CommandEncoder commandEncoder = RenderSystem.getDevice().createCommandEncoder();
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        
+        RenderPassDescriptor.Builder renderPassBuilder = RenderPassDescriptor.builder(
+            () -> "Portal area mask",
+            isFuseView ? RenderPassLayouts.COLOR_DEPTH : RenderPassLayouts.DEPTH_ONLY
+        );
+        if (isFuseView) {
+            renderPassBuilder.withAttachment(innerTarget.getColorTextureView());
+        }
+        renderPassBuilder.withAttachment(innerTarget.getDepthTextureView(), NEAREST_DEPTH);
+        
+        try (RenderPass renderPass = commandEncoder.createRenderPass(renderPassBuilder.build())) {
+            renderPass.setUniform("InDepthSampler", outerTarget.getDepthTextureView(), sampler);
+            if (isFuseView) {
+                renderPass.setUniform("InSampler", outerTarget.getColorTextureView(), sampler);
+            }
+            draw(
+                renderPass,
+                isFuseView ? MyRenderHelper.PORTAL_AREA_MASK_FUSE_VIEW : MyRenderHelper.PORTAL_AREA_MASK,
+                uniform,
+                flips ? portalArea.flippedVertices() : portalArea.vertices(),
+                portalArea.vertexCount()
+            );
+        }
+    }
+    
+    /**
+     * Draw the rendered inner view onto the portal area of the outer view.
+     *
+     * @param isFuseView If true, only draw the things that were rendered in the inner view and also use their depth.
+     */
+    public static void drawInnerView(PortalArea portalArea, RenderedView innerView, boolean isFuseView) {
+        RenderedView outerView = portalArea.outerView();
+        RenderTarget innerTarget = innerView.renderTarget();
+        boolean flips = outerView.isFlipped() != innerView.isFlipped();
+        
+        Matrix4f depthTransformation = getDepthTransformation(outerView, innerView).invert();
+        if (flips) {
+            // the shader provides the coordinate in the outer view
+            depthTransformation.scale(-1, 1, 1);
+        }
+        
+        GpuBufferSlice uniform = uploadUniform(
+            outerView, depthTransformation, new Vector4f(), false, flips
+        );
+        
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        
+        try (RenderPass renderPass = createRenderPass("Portal content", outerView.renderTarget())) {
+            renderPass.setUniform("InSampler", innerTarget.getColorTextureView(), sampler);
+            if (isFuseView) {
+                renderPass.setUniform("InDepthSampler", innerTarget.getDepthTextureView(), sampler);
+            }
+            draw(
+                renderPass,
+                isFuseView ?
+                    MyRenderHelper.PORTAL_DRAW_FB_IN_AREA_FUSE_VIEW : MyRenderHelper.PORTAL_DRAW_FB_IN_AREA,
+                uniform, portalArea.vertices(), portalArea.vertexCount()
+            );
+        }
+    }
+    
+    private static RenderPass createRenderPass(String name, RenderTarget renderTarget) {
+        return RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+            () -> name, RenderPassLayouts.COLOR_DEPTH,
+            renderTarget.getColorTextureView(), renderTarget.getDepthTextureView()
+        );
+    }
+    
+    private static void draw(
+        RenderPass renderPass, RenderPipeline pipeline,
+        GpuBufferSlice uniform, GpuBufferSlice vertices, int vertexCount
     ) {
-        Tesselator tessellator = RenderSystem.renderThreadTesselator();
-        BufferBuilder bufferBuilder = tessellator
-            .begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+        renderPass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, renderPass.activeSubpass()));
+        renderPass.setUniform("PortalArea", uniform);
+        renderPass.setVertexBuffer(0, vertices);
+        renderPass.draw(vertexCount, 1, 0, 0);
+    }
+    
+    /**
+     * For the fuse-view portals, a point seen from the outer view and the corresponding point inside the portal
+     * have the same view coordinate, but the projections are different because of the clipping plane.
+     *
+     * @return The matrix that converts from the outer normalized device coordinate to the inner one.
+     * The z is the depth in the depth texture.
+     */
+    private static Matrix4f getDepthTransformation(RenderedView outerView, RenderedView innerView) {
+        Matrix4d toDepthTexture = new Matrix4d();
+        if (!RenderSystem.getDevice().getDeviceInfo().isZZeroToOne()) {
+            toDepthTexture.translate(0, 0, 0.5).scale(1, 1, 0.5);
+        }
         
-        Vec3 originRelativeToCamera = portal.getOriginPos().subtract(cameraPos);
+        Matrix4d result = new Matrix4d(toDepthTexture).mul(new Matrix4d(innerView.projectionMatrix()));
+        if (outerView.isFlipped() != innerView.isFlipped()) {
+            result.scale(-1, 1, 1);
+        }
+        result.mul(new Matrix4d(outerView.projectionMatrix()).invert());
+        result.mul(toDepthTexture.invert());
         
-        TriangleConsumer vertexOutput = (p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y, p2z) -> {
-            bufferBuilder
-                .addVertex((float) p0x, (float) p0y, (float) p0z)
-                .setColor((float) fogColor.x, (float) fogColor.y, (float) fogColor.z, 1.0f);
-            bufferBuilder
-                .addVertex((float) p1x, (float) p1y, (float) p1z)
-                .setColor((float) fogColor.x, (float) fogColor.y, (float) fogColor.z, 1.0f);
-            bufferBuilder
-                .addVertex((float) p2x, (float) p2y, (float) p2z)
-                .setColor((float) fogColor.x, (float) fogColor.y, (float) fogColor.z, 1.0f);
-        };
+        return new Matrix4f(result);
+    }
+    
+    private static GpuBufferSlice uploadUniform(
+        RenderedView outerView, Matrix4fc depthTransformation, Vector4f color,
+        boolean flipGeometry, boolean flipSample
+    ) {
+        Matrix4f viewProjection = new Matrix4f(outerView.projectionMatrix()).mul(outerView.viewMatrix());
         
-        portal.renderViewAreaMesh(originRelativeToCamera, vertexOutput);
+        Plane clippingPlane = outerView.clippingPlane();
+        Vector4d clipEquation = clippingPlane == null ?
+            new Vector4d(0, 0, 0, 1) :
+            FrontClipping.getClipEquation(clippingPlane, outerView.cameraPos(), 0);  // don't do adjustment
         
-        BufferUploader.draw(Objects.requireNonNull(bufferBuilder.build()));
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer buffer = Std140Builder.onStack(stack, PORTAL_AREA_UBO_SIZE)
+                .putMat4f(viewProjection)
+                .putMat4f(depthTransformation)
+                .putVec4(new Vector4f(clipEquation))
+                .putVec4(color)
+                .putFloat(flipGeometry ? -1 : 1)
+                .putFloat(flipSample ? -1 : 1)
+                .get();
+            
+            return MyRenderHelper.uploadUniform(buffer);
+        }
     }
     
     public static void outputTriangle(
@@ -160,52 +336,6 @@ public class ViewAreaRenderer {
             center.y + p2x * localXAxis.y() + p2y * localYAxis.y(),
             center.z + p2x * localXAxis.z() + p2y * localYAxis.z()
         );
-    }
-    
-    @Deprecated
-    private static void generateTriangleForNormalShape(
-        TriangleConsumer vertexOutput,
-        Portal portal,
-        Vec3 posInPlayerCoordinate
-    ) {
-        //avoid floating point error for converted global portal
-        final double w = Math.min(portal.getWidth(), 23333);
-        final double h = Math.min(portal.getHeight(), 23333);
-        
-        Vec3 localXAxis = portal.getAxisW().scale(w / 2);
-        Vec3 localYAxis = portal.getAxisH().scale(h / 2);
-        
-        outputFullQuad(vertexOutput, posInPlayerCoordinate, localXAxis, localYAxis);
-        
-    }
-    
-    @Deprecated
-    private static void generateTriangleForGlobalPortal(
-        TriangleConsumer vertexOutput,
-        Portal portal,
-        Vec3 portalOriginLocal
-    ) {
-        Vec3 cameraPosFromPortalOrigin = portalOriginLocal.scale(-1);
-        
-        Vec3 cameraPosFromPortalOriginProjected =
-            portal.getLocalVecProjectedToPlane(cameraPosFromPortalOrigin);
-        
-        Vec3 localCenter = portalOriginLocal.add(cameraPosFromPortalOriginProjected);
-        
-        double r = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16 - 16;
-        if (TransformationManager.isIsometricView) {
-            r *= 2;
-        }
-        
-        double distance = Math.abs(cameraPosFromPortalOrigin.dot(portal.getNormal()));
-        if (distance > 200) {
-            r = r * 200 / distance;
-        }
-        
-        Vec3 localXAxis = portal.getAxisW().scale(r);
-        Vec3 localYAxis = portal.getAxisH().scale(r);
-        
-        outputFullQuad(vertexOutput, localCenter, localXAxis, localYAxis);
     }
     
     public static void outputFullQuad(

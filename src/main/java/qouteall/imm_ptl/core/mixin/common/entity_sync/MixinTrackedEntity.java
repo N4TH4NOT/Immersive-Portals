@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.mixin.common.entity_sync;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -12,6 +14,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.network.ServerPlayerConnection;
+import net.minecraft.util.debug.LevelDebugSynchronizers;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -30,6 +33,7 @@ import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
 import qouteall.imm_ptl.core.mixin.common.other_sync.MixinPlayerList;
 import qouteall.imm_ptl.core.network.PacketRedirection;
 
+import java.util.function.Predicate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -59,7 +63,7 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
     private SectionPos lastSectionPos;
     
     @Redirect(
-        method = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;broadcast(Lnet/minecraft/network/protocol/Packet;)V",
+        method = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;sendToTrackingPlayers(Lnet/minecraft/network/protocol/Packet;)V",
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/server/network/ServerPlayerConnection;send(Lnet/minecraft/network/protocol/Packet;)V"
@@ -76,9 +80,20 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
         );
     }
     
+    @WrapMethod(method = "sendToTrackingPlayersFiltered")
+    private void wrapSendToTrackingPlayersFiltered(
+        Packet<? super ClientGamePacketListener> packet, Predicate<ServerPlayer> targetPredicate,
+        Operation<Void> original
+    ) {
+        PacketRedirection.withForceRedirect(
+            ((ServerLevel) entity.level()),
+            () -> original.call(packet, targetPredicate)
+        );
+    }
+    
     @SuppressWarnings("rawtypes")
     @Redirect(
-        method = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;broadcastAndSend(Lnet/minecraft/network/protocol/Packet;)V",
+        method = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;sendToTrackingPlayersAndSelf(Lnet/minecraft/network/protocol/Packet;)V",
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V"
@@ -151,11 +166,14 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
         
         var watchRecMap = ImmPtlChunkTracking.getWatchRecordForChunk(
             entity.level().dimension(),
-            entity.chunkPosition().x, entity.chunkPosition().z
+            entity.chunkPosition().x(), entity.chunkPosition().z()
         );
         
         // no need to clamp it with render distance, as we check chunk watch records now
         int effectiveRange = getEffectiveRange();
+        
+        LevelDebugSynchronizers debugSynchronizers = ((ServerLevel) entity.level()).debugSynchronizers();
+        boolean wasTracked = !seenBy.isEmpty();
         
         seenBy.removeIf(connection -> {
             ServerPlayer player = connection.getPlayer();
@@ -171,6 +189,10 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
             return shouldRemove;
         });
         
+        if (wasTracked && seenBy.isEmpty()) {
+            debugSynchronizers.dropEntity(entity);
+        }
+        
         if (watchRecMap != null) {
             for (var e : watchRecMap.entrySet()) {
                 ServerPlayer player = e.getKey();
@@ -182,6 +204,11 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
                             ((ServerLevel) entity.level()),
                             () -> {
                                 this.serverEntity.addPairing(player);
+                                
+                                if (seenBy.size() == 1) {
+                                    debugSynchronizers.registerEntity(entity);
+                                }
+                                debugSynchronizers.startTrackingEntity(player, entity);
                             }
                         );
                     }
@@ -251,7 +278,7 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
         
         Packet spawnPacket = entity.getAddEntityPacket(serverEntity);
         Packet<ClientGamePacketListener> redirected = PacketRedirection.createRedirectedMessage(
-            entity.getServer(),
+            entity.level().getServer(),
             entity.level().dimension(), spawnPacket
         );
         seenBy.forEach(handler -> {
