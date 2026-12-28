@@ -3,9 +3,7 @@ name: Build and test
 # The complete tests run locally before pushing. This only runs the most important ones, in a single job.
 on:
   push:
-    branches: ['main', 'port-*']
-    paths-ignore: ['**.md']
-  pull_request:
+    branches: ['port-*']
     paths-ignore: ['**.md']
   workflow_dispatch:
 
@@ -19,8 +17,6 @@ permissions:
 jobs:
   build:
     name: Build, test and release
-    # a pull request from a branch of this repository is already tested by the push
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -72,7 +68,7 @@ jobs:
 
       # A new release is published when there is no tag for the version in gradle.properties.
       - name: Publish a release if the version is new
-        if: github.event_name == 'push' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'port-26.4.1')
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

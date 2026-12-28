@@ -76,7 +76,7 @@ Le workflow `.github/workflows/build.yml` lance la compilation, les tests unitai
 
 ### Releases
 
-Une fois les tests réussis sur `port-26.4.1` ou sur la branche par défaut, le workflow publie une release avec le fichier jar si la version est nouvelle. Pour publier une release, modifiez `mod_version` dans `gradle.properties` et mettez à jour `changelog.md`. Le tag est `v<mod_version>-mc<minecraft_version>`. Les versions avec un suffixe comme `-alpha.7` sont marquées comme préversions.
+Une fois les tests réussis sur la branche par défaut, le workflow publie une release avec le fichier jar si la version est nouvelle. Pour publier une release, modifiez `mod_version` dans `gradle.properties` et mettez à jour `changelog.md`. Le tag est `v<mod_version>-mc<minecraft_version>`. Les versions avec un suffixe comme `-alpha.7` sont marquées comme préversions.
 
 ### Ce qui a été vérifié
 
