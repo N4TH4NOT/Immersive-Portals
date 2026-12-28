@@ -42,6 +42,9 @@ public class PortalInteractionTest implements FabricClientGameTest {
                 ServerLevel nether = server.getLevel(Level.NETHER);
                 fill(nether, new BlockPos(-8, 100, -20), new BlockPos(8, 110, 4), Blocks.AIR);
                 fill(nether, new BlockPos(-8, 99, -20), new BlockPos(8, 99, 4), Blocks.GLOWSTONE);
+                // the hidden places directly behind both sides of the portal should not matter
+                fill(server.overworld(), new BlockPos(-1, GROUND, -3), new BlockPos(1, GROUND + 2, -3), Blocks.BRICKS);
+                fill(nether, new BlockPos(-1, 100, -2), new BlockPos(1, 102, -2), Blocks.BRICKS);
                 spawnPortal(server.overworld(), new Vec3(0.5, GROUND + 1.5, -2), 3, 3, Level.NETHER, new Vec3(0.5, 101.5, -2), p -> {});
             });
             helper.movePlayer(0.5, GROUND, 0.5, 180, 0);

@@ -35,6 +35,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.ClientWorldLoader;
@@ -290,9 +291,17 @@ public class BlockManipulationClient {
                 ) {
                     return null;
                 }
+                VoxelShape shape = c.getBlockShape(blockState, world, blockPos);
                 BlockHitResult hitResult = world.clipWithInteractionOverride(
-                    from, to, blockPos, c.getBlockShape(blockState, world, blockPos), blockState
+                    from, to, blockPos, shape, blockState
                 );
+                if (hitResult != null && beginDistance != 0 && hitResult.isInside()) {
+                    Vec3 firstPoint = ray.getPoint(beginDistance + 0.005);
+                    if (shape.toAabbs().stream().noneMatch(box -> box.move(blockPos).contains(firstPoint))) {
+                        // it's directly behind the destination of the portal
+                        return null;
+                    }
+                }
                 if (hitResult != null && beginDistance != 0 &&
                     ray.getDistance(hitResult.getLocation()) < beginDistance - 0.001 && !hitResult.isInside()
                 ) {
