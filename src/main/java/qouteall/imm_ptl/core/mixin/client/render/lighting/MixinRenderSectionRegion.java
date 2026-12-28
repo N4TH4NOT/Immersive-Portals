@@ -42,6 +42,11 @@ public abstract class MixinRenderSectionRegion implements IEPortalNeighborHolder
         ip_portalNeighbors = neighbors;
     }
     
+    @Override
+    public ClientLevel ip_getClientLevel() {
+        return level;
+    }
+    
     @Unique
     private PortalNeighbors.@Nullable Neighbor ip_getNeighbor(BlockPos pos) {
         return ip_portalNeighbors == null ? null : ip_portalNeighbors.get(pos.getX(), pos.getY(), pos.getZ());

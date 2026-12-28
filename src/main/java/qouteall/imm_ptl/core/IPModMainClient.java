@@ -3,6 +3,7 @@ package qouteall.imm_ptl.core;
 import qouteall.imm_ptl.core.teleportation.ClientEntityCrossing;
 import qouteall.imm_ptl.core.teleportation.CrossPortalSound;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -26,6 +27,7 @@ import qouteall.imm_ptl.core.render.ImmPtlViewArea;
 import qouteall.imm_ptl.core.render.DestinationPreparation;
 import qouteall.imm_ptl.core.render.lighting.PortalLighting;
 import qouteall.imm_ptl.core.render.particle.PortalParticles;
+import qouteall.imm_ptl.core.compat.dynamic_lights_compatibility.PortalDynamicLights;
 import qouteall.imm_ptl.core.render.VisibleSectionDiscovery;
 import qouteall.imm_ptl.core.render.context_management.CloudContext;
 import qouteall.imm_ptl.core.render.context_management.LayerRenderContext;
@@ -123,6 +125,10 @@ public class IPModMainClient {
         PortalLighting.init();
         
         PortalParticles.init();
+        
+        if (FabricLoader.getInstance().isModLoaded("lambdynlights")) {
+            PortalDynamicLights.init();
+        }
         
         ImmPtlViewArea.init();
         

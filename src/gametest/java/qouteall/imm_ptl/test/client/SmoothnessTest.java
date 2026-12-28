@@ -1,6 +1,7 @@
 package qouteall.imm_ptl.test.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.datafixers.util.Pair;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
@@ -13,13 +14,18 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -33,6 +39,7 @@ import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
 import qouteall.imm_ptl.core.render.particle.PortalParticles;
+import qouteall.imm_ptl.test.mixin.HudAccessor;
 import qouteall.q_misc_util.my_util.DQuaternion;
 
 import java.io.ByteArrayOutputStream;
@@ -136,7 +143,7 @@ public class SmoothnessTest implements FabricClientGameTest {
                 );
                 compare(
                     "thrown_item", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 3.5), 165, 45,
-                    (tick, input, x) -> helper.onServer(server -> throwItem(server, tick, x))
+                    (tick, input, x) -> helper.onServer(server -> throwItem(server, tick, x, Items.DIAMOND_SWORD))
                 );
                 compare(
                     "particles", destination, CameraType.THIRD_PERSON_BACK, START, 180, 110,
@@ -150,6 +157,31 @@ public class SmoothnessTest implements FabricClientGameTest {
                     "dark_run_back_and_forth", destination, CameraType.THIRD_PERSON_BACK, START, 180, 40,
                     (tick, input, x) -> runBackAndForth(tick, input, 40)
                 );
+                if (FabricLoader.getInstance().isModLoaded("lambdynlights")) {
+                    // the only light source is moving
+                    compare(
+                        "dark_torch_run_back_and_forth", destination, CameraType.THIRD_PERSON_BACK, START, 180, 80,
+                        (tick, input, x) -> {
+                            if (tick == -1) {
+                                helper.onServer(server -> holdTorch(server.getPlayerList().getPlayers().getFirst()));
+                            }
+                            runBackAndForth(tick, input, 80);
+                        }
+                    );
+                    compare(
+                        "dark_torch_other_player", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 5.5), 170, 80,
+                        (tick, input, x) -> helper.onServer(server -> {
+                            moveOtherPlayer(server, tick, x, destination);
+                            if (tick <= 0) {
+                                holdTorch(otherPlayer.player);
+                            }
+                        })
+                    );
+                    compare(
+                        "dark_torch_thrown_item", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 3.5), 165, 45,
+                        (tick, input, x) -> helper.onServer(server -> throwItem(server, tick, x, Items.TORCH))
+                    );
+                }
             }
             context.runOnClient(client -> {
                 client.options.cloudStatus().set(CloudStatus.FANCY);
@@ -198,8 +230,17 @@ public class SmoothnessTest implements FabricClientGameTest {
         }
     }
     
+    private static void holdTorch(ServerPlayer player) {
+        ItemStack torch = new ItemStack(Items.TORCH);
+        player.setItemInHand(InteractionHand.MAIN_HAND, torch);
+        // the other player is not ticked
+        player.level().getChunkSource().sendToTrackingPlayers(player, new ClientboundSetEquipmentPacket(
+            player.getId(), List.of(Pair.of(EquipmentSlot.MAINHAND, torch))
+        ));
+    }
+    
     /** Like a player that stands one block in front of the portal and drops it. */
-    private static void throwItem(MinecraftServer server, int tick, int x) {
+    private static void throwItem(MinecraftServer server, int tick, int x, Item type) {
         if (tick == -1) {
             Entity oldItem = SeamlessnessTest.findServerEntity(server, ITEM_ID);
             if (oldItem != null) {
@@ -208,7 +249,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         }
         if (tick == 2) {
             ItemEntity item = new ItemEntity(
-                server.overworld(), x + 0.5, GROUND + 1.32, 1, new ItemStack(Items.DIAMOND_SWORD)
+                server.overworld(), x + 0.5, GROUND + 1.32, 1, new ItemStack(type)
             );
             item.setUUID(ITEM_ID);
             item.setPickUpDelay(1000);
@@ -282,6 +323,7 @@ public class SmoothnessTest implements FabricClientGameTest {
         String name = movementName + "_" + destination.name;
         helper.scene(name, x -> {
             boolean isDark = movementName.startsWith("dark");
+            boolean hasLamps = isDark && !movementName.contains("torch");
             helper.onServer(server -> {
                 // the light is not updated correctly when the chunks are unloaded immediately
                 setLoaded(server.getLevel(destination.dimension()), x, destination, true);
@@ -290,6 +332,8 @@ public class SmoothnessTest implements FabricClientGameTest {
                 if (isDark) {
                     buildRoof(server.overworld(), x, ORIGIN);
                     buildRoof(server.getLevel(destination.dimension()), x, destination);
+                }
+                if (hasLamps) {
                     setLamps(server.overworld(), x, ORIGIN, Blocks.SEA_LANTERN);
                 }
             });
@@ -311,7 +355,7 @@ public class SmoothnessTest implements FabricClientGameTest {
                 // the places behind the portals, which can't be seen
                 buildWall(server.overworld(), x, ORIGIN, -1);
                 buildWall(server.getLevel(destination.dimension()), x, destination, 0);
-                if (isDark) {
+                if (hasLamps) {
                     setLamps(server.overworld(), x, ORIGIN, Blocks.CONCRETE.black());
                     setLamps(server.getLevel(destination.dimension()), x, destination, Blocks.SEA_LANTERN);
                 }
@@ -320,10 +364,11 @@ public class SmoothnessTest implements FabricClientGameTest {
             // the interpolation doesn't always start at the same time
             // and the textures of the blocks are not turned with the portal
             boolean toleratesSmallShifts = destination.quarterTurns != 0 ||
-                movementName.equals("other_player") || movementName.equals("thrown_item");
+                movementName.contains("other_player") || movementName.contains("thrown_item");
             compare(name, expected, actual, toleratesSmallShifts);
             helper.onServer(server -> {
                 setLoaded(server.getLevel(destination.dimension()), x, destination, false);
+                server.getPlayerList().getPlayers().forEach(player -> player.getInventory().clearContent());
                 if (otherPlayer != null) {
                     server.getPlayerList().remove(otherPlayer.player);
                     otherPlayer = null;
@@ -407,6 +452,8 @@ public class SmoothnessTest implements FabricClientGameTest {
             }
             client.gui.hud.vignetteBrightness = 1;
             client.gui.hud.getChat().clearMessages(false);
+            // the name of the item that was selected
+            ((HudAccessor) client.gui.hud).ip_setToolHighlightTimer(0);
         });
         FrameTime.framesPerTick = FRAMES_PER_TICK;
         context.waitTicks(3);
@@ -486,11 +533,23 @@ public class SmoothnessTest implements FabricClientGameTest {
         double worst = 0;
         int worstFrame = 0;
         // other entities don't always begin to move at exactly the same time
-        int firstFrame = name.startsWith("other_player") || name.startsWith("thrown_item") ? 5 * FRAMES_PER_TICK : 0;
+        int firstFrame = name.contains("other_player") || name.contains("thrown_item") ? 5 * FRAMES_PER_TICK : 0;
+        double[] differences = new double[expected.size()];
         for (int i = firstFrame; i < expected.size(); i++) {
-            double difference = toleratesSmallShifts ?
+            differences[i] = toleratesSmallShifts ?
                 getDifferenceWithoutSmallShifts(expected.get(i), actual.get(i)) :
                 SeamlessnessTest.getDifference(getPixels(expected.get(i)), getPixels(actual.get(i)));
+        }
+        for (int i = firstFrame; i < expected.size(); i++) {
+            double difference = differences[i];
+            // the sections that a moving light changes are built in other threads, sometimes one frame later.
+            // the legs of other players sometimes differ by a few pixels in one frame.
+            boolean isTolerated = (name.contains("torch") || name.contains("other_player")) && difference < 0.01 &&
+                (i == 0 || differences[i - 1] <= 0.001) && (i == differences.length - 1 || differences[i + 1] <= 0.001);
+            if (isTolerated && difference > 0.001) {
+                LOGGER.info("{}: tolerated {} % in frame {}", name, difference * 100, i);
+                difference = 0;
+            }
             if (difference > 0.001) {
                 number++;
                 if (number <= 400) {

@@ -83,6 +83,7 @@ dependencies {
     compileOnly "${project.gravity_changer_path}"
     compileOnly "${project.presence_footsteps_path}"
     compileOnly "${project.sound_physics_path}"
+    compileOnly "${project.lambdynamiclights_path}"
 
     // Iris needs Sodium.
     if (project.enable_sodium.equals('true') || project.enable_iris.equals('true')) {
@@ -97,6 +98,10 @@ dependencies {
     if (project.enable_sound_mods.equals('true')) {
         localRuntime "${project.presence_footsteps_path}"
         localRuntime "${project.sound_physics_path}"
+    }
+    if (project.enable_effect_mods.equals('true')) {
+        localRuntime "${project.lambdynamiclights_path}"
+        localRuntime "${project.footprintparticle_path}"
     }
 
     testImplementation(platform('org.junit:junit-bom:5.14.1'))

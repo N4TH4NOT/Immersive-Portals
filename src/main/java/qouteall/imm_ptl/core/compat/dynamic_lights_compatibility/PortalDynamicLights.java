@@ -1,0 +1,435 @@
+package qouteall.imm_ptl.core.compat.dynamic_lights_compatibility;
+
+import dev.lambdaurora.lambdynlights.DynamicLightsConfig;
+import dev.lambdaurora.lambdynlights.engine.CellHasher;
+import dev.lambdaurora.lambdynlights.engine.DynamicLightingEngine;
+import dev.lambdaurora.lambdynlights.engine.lookup.SpatialLookupEntry;
+import dev.lambdaurora.lambdynlights.engine.scheduler.ChunkRebuildScheduler;
+import dev.lambdaurora.lambdynlights.engine.scheduler.ChunkRebuildStatus;
+import dev.lambdaurora.lambdynlights.engine.source.DynamicLightSource;
+import dev.lambdaurora.lambdynlights.engine.source.EntityDynamicLightSource;
+import dev.lambdaurora.lambdynlights.engine.source.EntityDynamicLightSourceBehavior;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.Particle;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockAndLightGetter;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+import qouteall.imm_ptl.core.ClientWorldLoader;
+import qouteall.imm_ptl.core.IPGlobal;
+import qouteall.imm_ptl.core.compat.DynamicLightsInterface;
+import qouteall.imm_ptl.core.ducks.IEPortalNeighborHolder;
+import qouteall.imm_ptl.core.ducks.IEPortalParticle;
+import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.render.particle.PortalParticles;
+import qouteall.q_misc_util.my_util.Plane;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+
+/**
+ * LambDynamicLights assumes that there is only one level.
+ * This gives it separate light sources, a separate lookup and a separate scheduler for every level.
+ * <p>
+ * A light source near a portal also shines on the other side of it.
+ * It's added there at the position that is seen through the portal.
+ */
+@Environment(EnvType.CLIENT)
+public class PortalDynamicLights {
+    /** The distance that a light can reach, and one block for the smooth lighting */
+    private static final double MAX_DISTANCE = DynamicLightingEngine.MAX_RADIUS + 1;
+    /** The light in the blocks behind the portal affects the smooth lighting of the blocks in front of it. */
+    private static final double MARGIN = 1.1;
+    private static final int MAX_PORTAL_LAYER = 2;
+    
+    /** Implemented by the main class of LambDynamicLights */
+    public interface Owner {
+        DynamicLightsConfig ip_getConfig();
+        
+        ChunkRebuildScheduler ip_createScheduler();
+        
+        /** Updates the lookup and the sections of the level that's selected. */
+        void ip_updateLevel(boolean isRefreshing);
+        
+        boolean ip_takeRefreshRequest();
+    }
+    
+    public static class LevelLights {
+        public final Set<DynamicLightSource> sources = new HashSet<>();
+        public final Set<DynamicLightSource> toAdd = new HashSet<>();
+        public final List<DynamicLightSource> toClear = new ArrayList<>();
+        public final ChunkRebuildScheduler scheduler;
+        public final DynamicLightingEngine engine;
+        
+        private final List<PlacedSource> placedSources = new ArrayList<>();
+        /** The last positions of the ones that shine through portals */
+        private Map<Key, PlacedSource> sourcesFromPortals = new HashMap<>();
+        private Map<Key, PlacedSource> nextSourcesFromPortals = new HashMap<>();
+        private final LongSet dirtySections = new LongOpenHashSet();
+        
+        private LevelLights(Owner owner) {
+            scheduler = owner.ip_createScheduler();
+            engine = new DynamicLightingEngine(owner.ip_getConfig());
+        }
+    }
+    
+    private record Key(int sourceId, UUID portal, @Nullable UUID previousPortal) {}
+    
+    // the threads that build sections read it
+    private static final Map<ClientLevel, LevelLights> lightsOfLevel = new ConcurrentHashMap<>();
+    
+    private static @Nullable Owner owner;
+    private static @Nullable LevelLights selected;
+    private static boolean isUpdateRequested = false;
+    /** The lookup is only computed when it's enabled in the options of LambDynamicLights. */
+    private static boolean isEnabled = false;
+    
+    /**
+     * LambDynamicLights removes the entities that leave a level. The ones that arrive in another level
+     * would only shine again after their next tick there.
+     */
+    private static final Set<Entity> removedEntities = new HashSet<>();
+    
+    public static void init() {
+        IPGlobal.POST_CLIENT_TICK_EVENT.register(PortalDynamicLights::update);
+        DynamicLightsInterface.invoker = new DynamicLightsInterface.Invoker() {
+            @Override
+            public int getBlockLight(Entity entity, ClientLevel level, BlockPos pos, int blockLight) {
+                EntityDynamicLightSource source = (EntityDynamicLightSource) entity;
+                int ownLight = isEnabled ? source.getLuminance() : 0;
+                return Math.max(blockLight, Math.max(ownLight, (int) getLightLevel(level, pos)));
+            }
+        };
+    }
+    
+    private static @Nullable LevelLights get(@Nullable ClientLevel level) {
+        if (level == null) {
+            return null;
+        }
+        LevelLights lights = lightsOfLevel.get(level);
+        if (lights == null && owner != null && Minecraft.getInstance().isSameThread()) {
+            lights = new LevelLights(owner);
+            lightsOfLevel.put(level, lights);
+        }
+        return lights;
+    }
+    
+    /** The one that LambDynamicLights currently works on */
+    public static @Nullable LevelLights getSelected() {
+        return selected != null ? selected : get(Minecraft.getInstance().level);
+    }
+    
+    private static <T> T withSelected(@Nullable LevelLights lights, Supplier<T> action) {
+        LevelLights old = selected;
+        selected = lights;
+        try {
+            return action.get();
+        }
+        finally {
+            selected = old;
+        }
+    }
+    
+    private static @Nullable ClientLevel getLevel(DynamicLightSource source) {
+        if (source instanceof Entity entity) {
+            return entity.level() instanceof ClientLevel level ? level : null;
+        }
+        if (source instanceof Particle) {
+            return ((IEPortalParticle) source).ip_getLevel();
+        }
+        return null;
+    }
+    
+    public static <T> T withLevelOf(Owner owner, DynamicLightSource source, Supplier<T> action) {
+        PortalDynamicLights.owner = owner;
+        ClientLevel level = getLevel(source);
+        if (level != null) {
+            return withSelected(get(level), action);
+        }
+        // the ones that other mods define don't have a level. use the one where it was added
+        for (LevelLights lights : lightsOfLevel.values()) {
+            if (lights.sources.contains(source)) {
+                return withSelected(lights, action);
+            }
+        }
+        return action.get();
+    }
+    
+    public static void forEachLevel(Runnable action) {
+        for (LevelLights lights : lightsOfLevel.values()) {
+            withSelected(lights, () -> {
+                action.run();
+                return null;
+            });
+        }
+    }
+    
+    public static void onRemoving(DynamicLightSource source) {
+        if (source instanceof Entity entity && lightsOfLevel.values().stream().anyMatch(
+            lights -> lights.sources.contains(source)
+        )) {
+            removedEntities.add(entity);
+        }
+    }
+    
+    public static void clear() {
+        lightsOfLevel.clear();
+        removedEntities.clear();
+    }
+    
+    /** All levels are updated after ticking, so that the light on both sides belongs to the same position. */
+    public static void requestUpdate(Owner owner) {
+        PortalDynamicLights.owner = owner;
+        isUpdateRequested = true;
+    }
+    
+    private static void update() {
+        if (!isUpdateRequested || owner == null || !ClientWorldLoader.getIsInitialized()) {
+            return;
+        }
+        isUpdateRequested = false;
+        isEnabled = false;
+        boolean isRefreshing = owner.ip_takeRefreshRequest();
+        
+        lightsOfLevel.keySet().removeIf(level -> !ClientWorldLoader.getClientWorlds().contains(level));
+        ClientWorldLoader.getClientWorlds().forEach(PortalDynamicLights::get);
+        
+        lightsOfLevel.forEach(PortalDynamicLights::moveLeavingSources);
+        for (Entity entity : removedEntities) {
+            if (entity.isRemoved() || !DynamicLightingEngine.canLightUp(entity)) {
+                continue;
+            }
+            EntityDynamicLightSource source = (EntityDynamicLightSource) entity;
+            // players don't shine when it's called for the first time in another level
+            source.dynamicLightTick();
+            source.dynamicLightTick();
+            if (source.getLuminance() > 0) {
+                addSource(getLevel(source), source);
+            }
+        }
+        removedEntities.clear();
+        lightsOfLevel.forEach((level, lights) -> {
+            lights.placedSources.clear();
+            for (DynamicLightSource source : lights.sources) {
+                if (source instanceof EntityDynamicLightSource entity) {
+                    lights.placedSources.add(new PlacedSource(
+                        entity.getDynamicLightId(), source instanceof Particle,
+                        new Vec3(entity.getDynamicLightX(), entity.getDynamicLightY(), entity.getDynamicLightZ()),
+                        entity.getLuminance(), null
+                    ));
+                }
+            }
+        });
+        
+        lightsOfLevel.forEach((level, lights) -> {
+            for (PlacedSource source : lights.placedSources) {
+                shineThroughPortals(level, source, null, 1);
+            }
+        });
+        
+        lightsOfLevel.forEach((level, lights) -> {
+            markChangedSections(lights);
+            ClientWorldLoader.withSwitchedWorld(level, () -> withSelected(lights, () -> {
+                owner.ip_updateLevel(isRefreshing);
+                lights.dirtySections.forEach(section -> Minecraft.getInstance().levelExtractor.setSectionDirty(
+                    SectionPos.x(section), SectionPos.y(section), SectionPos.z(section)
+                ));
+                lights.dirtySections.clear();
+                return null;
+            }));
+        });
+    }
+    
+    /**
+     * An entity stays the same object when it goes to another dimension.
+     * It should shine there immediately.
+     */
+    private static void moveLeavingSources(ClientLevel level, LevelLights lights) {
+        lights.sources.removeIf(source -> {
+            ClientLevel newLevel = getLevel(source);
+            if (newLevel == null || newLevel == level) {
+                return false;
+            }
+            lights.toAdd.remove(source);
+            if (source instanceof EntityDynamicLightSourceBehavior entity) {
+                lights.dirtySections.addAll(entity.lambdynlights$getTrackedLitChunkPos());
+            }
+            addSource(newLevel, source);
+            return true;
+        });
+    }
+    
+    private static void addSource(@Nullable ClientLevel level, DynamicLightSource source) {
+        LevelLights lights = level == null ? null : lightsOfLevel.get(level);
+        if (lights != null && lights.sources.add(source)) {
+            lights.toAdd.add(source);
+        }
+    }
+    
+    private static void shineThroughPortals(
+        ClientLevel level, PlacedSource source, @Nullable Portal lastPortal, int layer
+    ) {
+        if (source.luminance <= 0) {
+            return;
+        }
+        for (Portal portal : PortalParticles.getPortals(level)) {
+            if (portal.isRemoved() ||
+                portal.getThinBoundingBox().distanceToSqr(source.pos) > MAX_DISTANCE * MAX_DISTANCE
+            ) {
+                continue;
+            }
+            if (lastPortal != null && portal.transformPoint(source.pos).distanceToSqr(
+                lastPortal.inverseTransformPoint(source.pos)
+            ) < 0.01) {
+                // it leads back
+                continue;
+            }
+            ClientLevel destination = (ClientLevel) portal.getDestWorld();
+            LevelLights lights = lightsOfLevel.get(destination);
+            if (lights == null) {
+                continue;
+            }
+            PlacedSource result = new PlacedSource(
+                source.id, source.isParticle, portal.transformPoint(source.pos), source.luminance,
+                portal.getInnerClipping()
+            );
+            lights.nextSourcesFromPortals.put(new Key(
+                source.isParticle ? -source.id - 1 : source.id, portal.getUUID(),
+                lastPortal == null ? null : lastPortal.getUUID()
+            ), result);
+            if (layer < MAX_PORTAL_LAYER) {
+                shineThroughPortals(destination, result, portal, layer + 1);
+            }
+        }
+    }
+    
+    private static void markChangedSections(LevelLights lights) {
+        Map<Key, PlacedSource> oldSources = lights.sourcesFromPortals;
+        Map<Key, PlacedSource> newSources = lights.nextSourcesFromPortals;
+        
+        lights.placedSources.addAll(newSources.values());
+        newSources.replaceAll((key, source) -> {
+            PlacedSource old = oldSources.remove(key);
+            if (old != null && old.luminance == source.luminance &&
+                Math.abs(old.pos.x - source.pos.x) <= 0.1 &&
+                Math.abs(old.pos.y - source.pos.y) <= 0.1 &&
+                Math.abs(old.pos.z - source.pos.z) <= 0.1
+            ) {
+                // the sections were built for this position
+                return old;
+            }
+            if (old != null) {
+                old.gatherSections(lights.dirtySections);
+            }
+            source.gatherSections(lights.dirtySections);
+            return source;
+        });
+        oldSources.values().forEach(source -> source.gatherSections(lights.dirtySections));
+        
+        lights.sourcesFromPortals = newSources;
+        lights.nextSourcesFromPortals = new HashMap<>();
+    }
+    
+    /** The ones that other mods define don't shine through portals. */
+    public static List<DynamicLightSource> getSourcesForLookup(LevelLights lights) {
+        isEnabled = true;
+        List<DynamicLightSource> result = new ArrayList<>(lights.placedSources);
+        for (DynamicLightSource source : lights.sources) {
+            if (!(source instanceof EntityDynamicLightSource)) {
+                result.add(source);
+            }
+        }
+        return result;
+    }
+    
+    /** @return the level that the view shows. It's not known for the views of other mods. */
+    private static @Nullable ClientLevel getLevel(BlockAndLightGetter view) {
+        if (view instanceof ClientLevel level) {
+            return level;
+        }
+        return view instanceof IEPortalNeighborHolder holder ? holder.ip_getClientLevel() : null;
+    }
+    
+    public static double getLightLevel(BlockAndLightGetter view, BlockPos pos) {
+        ClientLevel level = getLevel(view);
+        return getLightLevel(level == null ? Minecraft.getInstance().level : level, pos);
+    }
+    
+    public static double getLightLevel(@Nullable ClientLevel level, BlockPos pos) {
+        LevelLights lights = level == null ? null : lightsOfLevel.get(level);
+        return lights == null ? 0 : lights.engine.getDynamicLightLevel(pos);
+    }
+    
+    /** LambDynamicLights updates the far light sources less often. They may be near a portal. */
+    public static boolean isNearThroughPortal(EntityDynamicLightSource source) {
+        if (!(getLevel(source) instanceof ClientLevel level)) {
+            return false;
+        }
+        Vec3 pos = new Vec3(source.getDynamicLightX(), source.getDynamicLightY(), source.getDynamicLightZ());
+        return PortalParticles.getSqrDistanceToCamera(level, pos, Double.MAX_VALUE) < 32 * 32;
+    }
+    
+    /**
+     * A light source as it was when updating.
+     *
+     * @param clipping If it's not null then it only shines on this side of the plane.
+     */
+    private record PlacedSource(
+        int id, boolean isParticle, Vec3 pos, int luminance, @Nullable Plane clipping
+    ) implements DynamicLightSource {
+        private void gatherSections(LongSet output) {
+            DynamicLightSource.gatherClosestChunks(pos.x, pos.y, pos.z, output::add);
+        }
+        
+        @Override
+        public int getDynamicLightId() {
+            return id;
+        }
+        
+        @Override
+        public Stream<SpatialLookupEntry> splitIntoDynamicLightEntries(CellHasher cellHasher) {
+            BlockPos blockPos = BlockPos.containing(pos);
+            return Stream.of(new Entry(
+                cellHasher.hashAt(blockPos.getX(), blockPos.getY(), blockPos.getZ()), this
+            ));
+        }
+        
+        @Override
+        public Long2ObjectMap<ChunkRebuildStatus> getDynamicLightChunksToRebuild(boolean forced) {
+            return Long2ObjectMaps.emptyMap();
+        }
+    }
+    
+    private record Entry(int cellKey, PlacedSource source) implements SpatialLookupEntry {
+        @Override
+        public double getDynamicLightLevel(BlockPos pos) {
+            if (source.luminance <= 0) {
+                return 0;
+            }
+            Plane clipping = source.clipping;
+            if (clipping != null &&
+                Vec3.atCenterOf(pos).subtract(clipping.pos()).dot(clipping.normal()) < -MARGIN
+            ) {
+                return 0;
+            }
+            return SpatialLookupEntry.lightAtPos(source.pos.x, source.pos.y, source.pos.z, pos, source.luminance);
+        }
+    }
+}

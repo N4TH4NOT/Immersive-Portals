@@ -41,6 +41,11 @@ public class MixinSodiumLevelSlice implements IEPortalNeighborHolder {
         ip_portalNeighbors = neighbors;
     }
     
+    @Override
+    public ClientLevel ip_getClientLevel() {
+        return level;
+    }
+    
     // it's done in the render thread
     @ModifyReturnValue(method = "prepare", at = @At("RETURN"))
     private static ChunkRenderContext modifyContext(

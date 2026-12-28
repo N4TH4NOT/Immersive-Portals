@@ -84,7 +84,8 @@ public class PortalParticles {
             !(portal instanceof Mirror) && !portal.getIsGlobal();
     }
     
-    private static List<Portal> getPortals(ClientLevel level) {
+    /** The usable portals that are loaded in the level */
+    public static List<Portal> getPortals(ClientLevel level) {
         return portalsOfLevel.getOrDefault(level, List.of());
     }
     

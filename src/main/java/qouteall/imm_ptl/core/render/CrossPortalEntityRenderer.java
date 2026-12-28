@@ -37,6 +37,7 @@ import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
+import qouteall.imm_ptl.core.compat.DynamicLightsInterface;
 import qouteall.imm_ptl.core.ducks.IEEntityRenderState;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
@@ -291,6 +292,7 @@ public class CrossPortalEntityRenderer {
             return originalLight;
         }
         int blockLight = entity.isOnFire() ? 15 : world.getBrightness(LightLayer.BLOCK, pos);
+        blockLight = DynamicLightsInterface.invoker.getBlockLight(entity, world, pos, blockLight);
         return LightCoordsUtil.pack(blockLight, world.getBrightness(LightLayer.SKY, pos));
     }
     

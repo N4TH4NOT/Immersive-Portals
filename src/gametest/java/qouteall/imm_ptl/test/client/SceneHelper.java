@@ -196,7 +196,7 @@ public class SceneHelper implements AutoCloseable {
     }
     
     public void movePlayer(ResourceKey<Level> dimension, double x, double y, double z, float yaw, float pitch) {
-        command("execute in %s run tp @a %s %s %s %s %s".formatted(dimension.identifier(), x, y, z, yaw, pitch));
+        command("execute in %s run tp @a[name=!other_player] %s %s %s %s %s".formatted(dimension.identifier(), x, y, z, yaw, pitch));
         connection.waitForClientboundPackets();
     }
     

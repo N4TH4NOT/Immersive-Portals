@@ -49,6 +49,10 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             return fabricLoader.isModLoaded("presencefootsteps");
         }
         
+        if (mixinClassName.contains("LambDynLights")) {
+            return fabricLoader.isModLoaded("lambdynlights");
+        }
+        
         if (mixinClassName.contains("Flywheel")) {
             boolean flywheelLoaded = fabricLoader.isModLoaded("flywheel");
             return flywheelLoaded;
