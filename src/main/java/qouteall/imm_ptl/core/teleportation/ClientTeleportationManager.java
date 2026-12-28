@@ -386,7 +386,8 @@ public class ClientTeleportationManager {
         PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
             player, newThisTickEyePos, newLastTickEyePos, RenderStates.getPartialTick()
         );
-        CrossPortalEntityRenderer.updateNearbyPortals(player);
+        player.getRootVehicle().getSelfAndPassengers()
+            .forEach(entity -> CrossPortalEntityRenderer.onEntityCrossed(entity, portal));
         
         McHelper.adjustVehicle(player);
         

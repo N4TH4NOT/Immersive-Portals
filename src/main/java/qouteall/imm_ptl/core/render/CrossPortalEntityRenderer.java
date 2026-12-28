@@ -68,8 +68,24 @@ public class CrossPortalEntityRenderer {
     /**
      * The movement of other entities is displayed later than on the server.
      * After crossing, the entity is still displayed behind the portal that leads back.
+     * It lasts until both the displayed position and the one of the last tick are in front of that portal.
      */
-    private record RecentCrossing(@Nullable Portal reversePortal, int entityAge) {}
+    private record RecentCrossing(
+        @Nullable Portal reversePortal, Vec3 destPos, Vec3 contentDirection, int entityAge
+    ) {
+        boolean isInFront(Vec3 pos) {
+            return pos.subtract(destPos).dot(contentDirection) > 0;
+        }
+        
+        /**
+         * The entity came out of the plane of that portal but it didn't touch that portal.
+         * Its last position makes it look like it.
+         */
+        boolean isBackFace(Portal portal) {
+            return portal.getNormal().dot(contentDirection) < -0.999 &&
+                Math.abs(portal.getOriginPos().subtract(destPos).dot(contentDirection)) < 0.01;
+        }
+    }
     
     private static final WeakHashMap<Entity, RecentCrossing> recentCrossings = new WeakHashMap<>();
     
@@ -97,6 +113,12 @@ public class CrossPortalEntityRenderer {
     }
     
     public static void cleanUp() {
+        clearNearbyPortals();
+        recentCrossings.clear();
+    }
+    
+    /** They are collected again in every tick. */
+    public static void clearNearbyPortals() {
         nearbyPortals.clear();
     }
     
@@ -119,7 +141,9 @@ public class CrossPortalEntityRenderer {
     
     public static void onEntityCrossed(Entity entity, Portal portal) {
         Portal reversePortal = portal instanceof Mirror ? null : PortalManipulation.findReversePortal(portal);
-        recentCrossings.put(entity, new RecentCrossing(reversePortal, entity.tickCount));
+        recentCrossings.put(entity, new RecentCrossing(
+            reversePortal, portal.getDestPos(), portal.getContentDirection(), entity.tickCount
+        ));
         updateNearbyPortals(entity);
     }
     
@@ -139,11 +163,10 @@ public class CrossPortalEntityRenderer {
      * The part that is behind the portal is rendered on its other side.
      */
     private static List<Portal> getCrossingPortals(Entity entity) {
-        RecentCrossing recentCrossing = recentCrossings.get(entity);
-        if (recentCrossing != null && entity.tickCount - recentCrossing.entityAge > RECENT_CROSSING_TICKS) {
-            recentCrossings.remove(entity);
-            recentCrossing = null;
-        }
+        Vec3 eyePos = entity.getEyePosition(RenderStates.getPartialTick());
+        Vec3 lastTickEyePos = entity.getEyePosition(0);
+        
+        RecentCrossing recentCrossing = getRecentCrossing(entity, eyePos, lastTickEyePos);
         Portal justLeftPortal = recentCrossing == null ? null : recentCrossing.reversePortal;
         
         List<Portal> portals = nearbyPortals.getOrDefault(entity, List.of());
@@ -155,12 +178,13 @@ public class CrossPortalEntityRenderer {
             return List.of();
         }
         
-        Vec3 eyePos = entity.getEyePosition(RenderStates.getPartialTick());
-        Vec3 lastTickEyePos = entity.getEyePosition(0);
         AABB box = getRenderedBoundingBox(entity);
         
         return portals.stream().filter(portal -> {
             if (portal.isRemoved() || portal.level() != entity.level()) {
+                return false;
+            }
+            if (recentCrossing != null && recentCrossing.isBackFace(portal)) {
                 return false;
             }
             if (portal == justLeftPortal) {
@@ -172,6 +196,24 @@ public class CrossPortalEntityRenderer {
             return CollisionHelper.mayEntityCollideWithPortal(entity, portal, eyePos, box) ||
                 CollisionHelper.mayEntityCollideWithPortal(entity, portal, lastTickEyePos, box);
         }).toList();
+    }
+    
+    private static @Nullable RecentCrossing getRecentCrossing(Entity entity, Vec3 eyePos, Vec3 lastTickEyePos) {
+        RecentCrossing recentCrossing = recentCrossings.get(entity);
+        if (recentCrossing == null) {
+            return null;
+        }
+        // an entity that is created in the other dimension may have another age
+        boolean isOutdated = Math.abs(entity.tickCount - recentCrossing.entityAge) > RECENT_CROSSING_TICKS;
+        // the end of the interpolation is not reached yet
+        boolean isDisplayedAtItsPosition = recentCrossing.isInFront(entity.getEyePosition());
+        if (isOutdated || (
+            recentCrossing.isInFront(eyePos) && recentCrossing.isInFront(lastTickEyePos) && isDisplayedAtItsPosition
+        )) {
+            recentCrossings.remove(entity);
+            return null;
+        }
+        return recentCrossing;
     }
     
     private static AABB getRenderedBoundingBox(Entity entity) {

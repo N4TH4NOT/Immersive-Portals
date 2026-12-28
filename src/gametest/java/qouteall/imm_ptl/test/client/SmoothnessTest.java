@@ -1,0 +1,374 @@
+package qouteall.imm_ptl.test.client;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.logging.LogUtils;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ParticleStatus;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.portal.PortalManipulation;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
+import java.util.zip.Inflater;
+
+import static qouteall.imm_ptl.test.TestPortals.spawnPortal;
+import static qouteall.imm_ptl.test.client.SceneHelper.GROUND;
+
+/**
+ * Runs through a portal several times and compares every displayed frame, also the ones between two ticks,
+ * with the same run without portal. The surroundings of both sides of the portal are the same.
+ */
+public class SmoothnessTest implements FabricClientGameTest {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    
+    private static final int FRAMES_PER_TICK = 4;
+    
+    /** For investigating. "tick.frame", separated by commas */
+    private static final List<String> SAVED_FRAMES = List.of(System.getProperty("immptl.test.savedFrames", "").split(","));
+    
+    private static final ResourceKey<Level> OVERWORLD_COPY = ResourceKey.create(
+        Registries.DIMENSION, Identifier.fromNamespaceAndPath("immersive_portals_test", "overworld_copy")
+    );
+    
+    /** @param distance how far the destination is in the same dimension, or 0 if it's in the other dimension */
+    private record Destination(String name, int distance) {
+        ResourceKey<Level> dimension() {
+            return distance == 0 ? OVERWORLD_COPY : Level.OVERWORLD;
+        }
+    }
+    
+    private static final List<Destination> DESTINATIONS =
+        List.of(new Destination("dimension", 0), new Destination("near", 100), new Destination("far", 640));
+    
+    private interface Movement {
+        /** @param tick -1 when preparing it */
+        void run(int tick, TestInput input, int x);
+    }
+    
+    /** @param picture compressed because there are many */
+    private record Frame(byte[] picture, int width, int height, double z) {}
+    
+    private static final Vec3 START = new Vec3(0.5, GROUND, 2.6);
+    
+    private SceneHelper helper;
+    private OtherPlayer otherPlayer;
+    private final List<String> errors = new ArrayList<>();
+    
+    @Override
+    public void runTest(ClientGameTestContext context) {
+        try (SceneHelper helper = new SceneHelper(context)) {
+            this.helper = helper;
+            helper.command("gamerule spawn_mobs false");
+            context.runOnClient(client -> {
+                client.options.cloudStatus().set(CloudStatus.OFF);
+                // sprinting creates random particles
+                client.options.particles().set(ParticleStatus.MINIMAL);
+            });
+            for (Destination destination : DESTINATIONS) {
+                for (CameraType camera : CameraType.values()) {
+                    String view = camera.name().toLowerCase() + "_";
+                    compare(view + "run_back_and_forth", destination, camera, START, 180, 110, (tick, input, x) -> runBackAndForth(tick, input));
+                    compare(view + "run_and_turn", destination, camera, START.add(0, 0, 1.3), 180, 120, (tick, input, x) -> runAndTurn(tick, input));
+                }
+                compare(
+                    "other_player", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 5.5), 170, 110,
+                    (tick, input, x) -> helper.onServer(server -> moveOtherPlayer(server, tick, x, destination))
+                );
+            }
+            context.runOnClient(client -> {
+                client.options.cloudStatus().set(CloudStatus.FANCY);
+                client.options.particles().set(ParticleStatus.ALL);
+                client.options.setCameraType(CameraType.FIRST_PERSON);
+            });
+            if (!errors.isEmpty()) {
+                throw new AssertionError("The picture flickers:\n" + String.join("\n", errors));
+            }
+        }
+        finally {
+            FrameTime.framesPerTick = 0;
+            FrameTime.partialTick = null;
+        }
+    }
+    
+    private static void runBackAndForth(int tick, TestInput input) {
+        if (tick < 0) return;
+        int phase = tick % 36;
+        if (phase == 0) {
+            input.releaseKey(options -> options.keyDown);
+            input.holdKey(options -> options.keySprint);
+            input.holdKey(options -> options.keyUp);
+        }
+        if (phase == 15 || tick == 109) {
+            input.releaseKey(options -> options.keyUp);
+            input.releaseKey(options -> options.keySprint);
+            input.holdKey(options -> options.keyDown);
+        }
+        if (tick == 109) input.releaseKey(options -> options.keyDown);
+    }
+    
+    private void runAndTurn(int tick, TestInput input) {
+        if (tick < 0) return;
+        if (tick == 0) {
+            input.holdKey(options -> options.keySprint);
+            input.holdKey(options -> options.keyUp);
+        }
+        if (tick % 20 >= 15) {
+            helper.context.runOnClient(client -> client.player.turn(180 / 5 / 0.15, 0));
+        }
+        if (tick == 119) {
+            input.releaseKey(options -> options.keyUp);
+            input.releaseKey(options -> options.keySprint);
+        }
+    }
+    
+    /** It runs through the portal and back several times. */
+    private void moveOtherPlayer(MinecraftServer server, int tick, int x, Destination destination) {
+        if (otherPlayer == null) {
+            otherPlayer = new OtherPlayer(server);
+        }
+        if (tick < 0) {
+            otherPlayer.place(server.overworld(), new Vec3(x + 0.5, GROUND, otherPlayerZ(0)), 180);
+            return;
+        }
+        if (tick == 0) {
+            OtherPlayer.alignPackets(otherPlayer.player);
+        }
+        boolean hasPortal = !server.overworld().getEntitiesOfClass(
+            Portal.class, new AABB(new BlockPos(x, GROUND + 9, 0)).inflate(1)
+        ).isEmpty();
+        double z = otherPlayerZ(tick);
+        double lastZ = otherPlayerZ(tick - 1);
+        double offset = hasPortal && lastZ < 0 ? destination.distance : 0;
+        boolean isGoingBack = tick % 32 >= 16;
+        otherPlayer.move(new Vec3(x + 0.5 + offset, GROUND, z), isGoingBack ? 0 : 180);
+        if (hasPortal && lastZ < 0 != z < 0) {
+            otherPlayer.cross(portal -> portal.getNormal().z > 0 == lastZ >= 0);
+        }
+    }
+    
+    private static double otherPlayerZ(int tick) {
+        int phase = Math.floorMod(tick, 32);
+        return 2.1 - 0.28 * (phase < 16 ? phase : 32 - phase);
+    }
+    
+    private void compare(
+        String movementName, Destination destination, CameraType camera,
+        Vec3 start, float yaw, int ticks, Movement movement
+    ) {
+        String name = movementName + "_" + destination.name;
+        helper.scene(name, x -> {
+            helper.onServer(server -> {
+                buildSurroundings(server.overworld(), x, destination);
+                buildSurroundings(server.getLevel(destination.dimension()), x + destination.distance, destination);
+            });
+            List<Frame> expected = record(x, camera, start, yaw, ticks, movement);
+            helper.onServer(server -> spawnPortal(
+                // it's so wide that the camera cannot go around it
+                server.overworld(), new Vec3(x + 0.5, GROUND + 10, 0), 40, 20,
+                destination.dimension(), new Vec3(x + 0.5 + destination.distance, GROUND + 10, 0),
+                portal -> PortalManipulation.completeBiWayBiFacedPortal(
+                    portal, p -> {}, p -> {}, Portal.ENTITY_TYPE
+                )
+            ));
+            List<Frame> actual = record(x, camera, start, yaw, ticks, movement);
+            compare(name, expected, actual);
+        });
+    }
+    
+    /** The pattern makes the parts of the picture different. */
+    private static void buildSurroundings(ServerLevel level, int centerX, Destination destination) {
+        Block[] floors = {Blocks.CONCRETE.lime(), Blocks.CONCRETE.white(), Blocks.CONCRETE.blue(), Blocks.CONCRETE.gray()};
+        Block[] pillars = {Blocks.CONCRETE.yellow(), Blocks.CONCRETE.cyan(), Blocks.CONCRETE.orange(), Blocks.GLASS};
+        for (int x = -20; x <= 20; x++) {
+            for (int z = -20; z <= 20; z++) {
+                level.setBlockAndUpdate(
+                    new BlockPos(centerX + x, GROUND - 1, z),
+                    floors[Math.floorMod(Math.floorDiv(x, 2) * 3 + Math.floorDiv(z, 2), 4)].defaultBlockState()
+                );
+                if (destination.distance == 100 && (Math.abs(x) == 20 || Math.abs(z) == 20)) {
+                    // both sides are in the view distance, they should not be visible from each other
+                    for (int y = 0; y < 12; y++) {
+                        level.setBlockAndUpdate(
+                            new BlockPos(centerX + x, GROUND + y, z), Blocks.CONCRETE.pink().defaultBlockState()
+                        );
+                    }
+                }
+                else if (Math.floorMod(x, 5) == 3 && Math.floorMod(z, 5) == 2) {
+                    int height = 1 + Math.floorMod(x * 7 + z * 3, 5);
+                    for (int y = 0; y < height; y++) {
+                        level.setBlockAndUpdate(
+                            new BlockPos(centerX + x, GROUND + y, z),
+                            pillars[Math.floorMod(x + z + y, 4)].defaultBlockState()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    
+    private List<Frame> record(
+        int x, CameraType camera, Vec3 start, float yaw, int ticks, Movement movement
+    ) {
+        ClientGameTestContext context = helper.context;
+        helper.movePlayer(Level.OVERWORLD, x + start.x, start.y, start.z, yaw, 10);
+        context.runOnClient(client -> client.options.setCameraType(camera));
+        helper.waitForRendering();
+        movement.run(-1, context.getInput(), x);
+        context.waitTicks(20);
+        context.runOnClient(client -> {
+            SeamlessnessTest.resetAnimations(client.player);
+            Entity other = SeamlessnessTest.findClientEntity(OtherPlayer.ID);
+            if (other != null) {
+                SeamlessnessTest.resetAnimations(other);
+            }
+            client.gui.hud.vignetteBrightness = 1;
+            client.gui.hud.getChat().clearMessages(false);
+        });
+        FrameTime.framesPerTick = FRAMES_PER_TICK;
+        context.waitTicks(3);
+        List<CompletableFuture<Frame>> frames = new ArrayList<>();
+        FrameTime.frameListener = frame -> frames.add(capture());
+        for (int tick = 0; tick < ticks; tick++) {
+            movement.run(tick, context.getInput(), x);
+            // the portal is crossed at different times between two frames
+            FrameTime.frameOffset = tick * 0.37F % 1;
+            context.waitTick();
+        }
+        FrameTime.frameListener = null;
+        FrameTime.framesPerTick = 0;
+        FrameTime.partialTick = null;
+        while (!context.computeOnClient(client -> frames.stream().allMatch(CompletableFuture::isDone))) {
+            context.waitTick();
+        }
+        return frames.stream().map(CompletableFuture::join).toList();
+    }
+    
+    private static CompletableFuture<Frame> capture() {
+        CompletableFuture<Frame> result = new CompletableFuture<>();
+        Minecraft client = Minecraft.getInstance();
+        double z = client.player.getEyePosition(FrameTime.partialTick).z;
+        Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
+            int width = image.getWidth();
+            int height = image.getHeight();
+            int[] pixels;
+            try (image) {
+                pixels = image.getPixels();
+            }
+            CompletableFuture.runAsync(() -> result.complete(new Frame(compress(pixels), width, height, z)));
+        });
+        return result;
+    }
+    
+    private static byte[] compress(int[] pixels) {
+        ByteBuffer buffer = ByteBuffer.allocate(pixels.length * 4);
+        buffer.asIntBuffer().put(pixels);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (Deflater deflater = new Deflater(Deflater.BEST_SPEED)) {
+            deflater.setInput(buffer.array());
+            deflater.finish();
+            byte[] part = new byte[1 << 16];
+            while (!deflater.finished()) {
+                output.write(part, 0, deflater.deflate(part));
+            }
+        }
+        return output.toByteArray();
+    }
+    
+    private static int[] getPixels(Frame frame) {
+        byte[] bytes = new byte[frame.width * frame.height * 4];
+        try (Inflater inflater = new Inflater()) {
+            inflater.setInput(frame.picture);
+            int position = 0;
+            while (position < bytes.length) {
+                position += inflater.inflate(bytes, position, bytes.length - position);
+            }
+        }
+        catch (DataFormatException e) {
+            throw new IllegalStateException(e);
+        }
+        int[] pixels = new int[bytes.length / 4];
+        ByteBuffer.wrap(bytes).asIntBuffer().get(pixels);
+        return pixels;
+    }
+    
+    private void compare(String name, List<Frame> expected, List<Frame> actual) {
+        if (expected.size() != actual.size()) {
+            errors.add("%s: %s frames instead of %s".formatted(name, actual.size(), expected.size()));
+            return;
+        }
+        StringBuilder differentFrames = new StringBuilder();
+        int number = 0;
+        double worst = 0;
+        int worstFrame = 0;
+        for (int i = 0; i < expected.size(); i++) {
+            double difference = SeamlessnessTest.getDifference(getPixels(expected.get(i)), getPixels(actual.get(i)));
+            if (difference > 0.0005) {
+                number++;
+                if (number <= 400) {
+                    differentFrames.append(" %s.%s(z=%.3f/%.3f):%.2f%%".formatted(
+                        i / FRAMES_PER_TICK, i % FRAMES_PER_TICK, expected.get(i).z, actual.get(i).z, difference * 100
+                    ));
+                }
+            }
+            String frameName = "%s.%s".formatted(i / FRAMES_PER_TICK, i % FRAMES_PER_TICK);
+            if (SAVED_FRAMES.contains(frameName)) {
+                save(name + "_at_" + frameName + "_expected", expected.get(i));
+                save(name + "_at_" + frameName + "_actual", actual.get(i));
+            }
+            if (difference > worst) {
+                worst = difference;
+                worstFrame = i;
+            }
+        }
+        LOGGER.info("{}: {} of {} frames are different, at most {} %", name, number, expected.size(), worst * 100);
+        if (number > 0) {
+            errors.add("%s: %s different frames:%s".formatted(name, number, differentFrames));
+            LOGGER.error(errors.getLast());
+            save(name + "_expected", expected.get(worstFrame));
+            save(name + "_actual", actual.get(worstFrame));
+        }
+    }
+    
+    private static void save(String name, Frame frame) {
+        Path path = FabricLoader.getInstance().getGameDir().resolve("screenshots").resolve("smooth_" + name + ".png");
+        int[] pixels = getPixels(frame);
+        try (NativeImage image = new NativeImage(frame.width, frame.height, false)) {
+            for (int i = 0; i < pixels.length; i++) {
+                image.setPixel(i % frame.width, i / frame.width, pixels[i]);
+            }
+            Files.createDirectories(path.getParent());
+            image.writeToFile(path);
+        }
+        catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+}

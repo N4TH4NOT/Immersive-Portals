@@ -177,7 +177,7 @@ public class VisibleSectionDiscovery {
             ieRenderSection.portal_setMark(timeMark);// mark it checked
             if (skipFrustumTest || isVisible(builtChunk)) {
                 tempQueue.add(builtChunk);
-                if (hasSomethingToRender(column, builtChunk, sectionIndex)) {
+                if (hasSomethingToRender(column.chunk, builtChunk, sectionIndex)) {
                     addToResult(cx, cy, cz, builtChunk);
                 }
             }
@@ -192,16 +192,16 @@ public class VisibleSectionDiscovery {
      * Same as {@link net.minecraft.client.renderer.SectionOcclusionGraph}, the sections that only contain air
      * are not built. They are treated as being built, otherwise the entities in them would not be rendered.
      */
-    private static boolean hasSomethingToRender(
-        ImmPtlViewArea.Column column, RenderSection builtChunk, int sectionIndex
+    static boolean hasSomethingToRender(
+        @Nullable LevelChunk chunk, RenderSection builtChunk, int sectionIndex
     ) {
-        if (column.chunk == null) {
+        if (chunk == null) {
             return false;
         }
         
         SectionMesh mesh = builtChunk.getSectionMesh();
         if (mesh == CompiledSectionMesh.UNCOMPILED || mesh == CompiledSectionMesh.EMPTY) {
-            if (column.chunk.getSection(sectionIndex).hasOnlyAir()) {
+            if (chunk.getSection(sectionIndex).hasOnlyAir()) {
                 if (builtChunk.sectionMesh.compareAndSet(
                     CompiledSectionMesh.UNCOMPILED, CompiledSectionMesh.EMPTY
                 )) {

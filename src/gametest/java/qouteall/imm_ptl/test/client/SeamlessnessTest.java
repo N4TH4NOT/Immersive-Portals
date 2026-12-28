@@ -1,22 +1,14 @@
 package qouteall.imm_ptl.test.client;
 
-import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.NativeImage;
-import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.portal.TeleportTransition;
 import qouteall.imm_ptl.core.ClientWorldLoader;
 import net.minecraft.client.Options;
-import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ChunkMap;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -31,7 +23,6 @@ import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.teleportation.CrossPortalSound;
-import qouteall.imm_ptl.core.teleportation.ServerTeleportationManager;
 import qouteall.q_misc_util.my_util.DQuaternion;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -53,10 +44,6 @@ import org.slf4j.Logger;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
 import qouteall.imm_ptl.test.mixin.ClientAvatarStateAccessor;
-import qouteall.imm_ptl.core.ducks.IEChunkMap;
-import qouteall.imm_ptl.test.mixin.ServerEntityAccessor;
-import qouteall.imm_ptl.test.mixin.ServerGamePacketListenerAccessor;
-import qouteall.imm_ptl.test.mixin.TrackedEntityAccessor;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -245,7 +232,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
     ) {}
     
     private SceneHelper helper;
-    private ServerPlayer otherPlayer;
+    private OtherPlayer otherPlayer;
     private final List<String> errors = new ArrayList<>();
     
     @Override
@@ -352,7 +339,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
                         boat.snapTo(corridor.toWorld(new Vec3(0.5, GROUND, 1.5), false), 180, 0);
                         server.overworld().addFreshEntity(boat);
                         server.getPlayerList().getPlayers().stream()
-                            .filter(player -> player != otherPlayer).findFirst().orElseThrow()
+                            .filter(player -> otherPlayer == null || player != otherPlayer.player).findFirst().orElseThrow()
                             .startRiding(boat, true, true);
                     });
                 }
@@ -380,7 +367,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
                 }
                 if (tick == 0) {
                     Entity entity = findServerEntity(server, MOB_ID);
-                    alignPackets(entity);
+                    OtherPlayer.alignPackets(entity);
                     entity.setNoGravity(false);
                     entity.setDeltaMovement(velocity);
                     entity.needsSync = true;
@@ -396,7 +383,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
         }
         if (otherPlayer != null) {
             // don't touch the mob
-            otherPlayer.setPos(0, GROUND + 100, 0);
+            otherPlayer.player.setPos(0, GROUND + 100, 0);
         }
     }
     
@@ -404,12 +391,12 @@ public class SeamlessnessTest implements FabricClientGameTest {
     private Scene otherPlayer(String name, Vec3 viewer, float yaw) {
         return new Scene(
             name, CameraType.FIRST_PERSON, viewer, yaw, 10, 55,
-            client -> findClientEntity(OTHER_PLAYER_ID),
+            client -> findClientEntity(OtherPlayer.ID),
             (tick, corridor) -> helper.onServer(server -> moveOtherPlayer(server, tick, corridor))
         );
     }
     
-    private static @Nullable Entity findClientEntity(UUID id) {
+    static @Nullable Entity findClientEntity(UUID id) {
         for (ClientLevel level : ClientWorldLoader.getClientWorlds()) {
             for (Entity entity : level.entitiesForRendering()) {
                 if (entity.getUUID().equals(id)) {
@@ -430,58 +417,26 @@ public class SeamlessnessTest implements FabricClientGameTest {
         return null;
     }
     
-    private static final UUID OTHER_PLAYER_ID = new UUID(1, 2);
-    
     private void moveOtherPlayer(MinecraftServer server, int tick, Corridor corridor) {
         if (otherPlayer == null) {
-            CommonListenerCookie cookie = CommonListenerCookie.createInitial(
-                new GameProfile(OTHER_PLAYER_ID, "other_player"), false
-            );
-            otherPlayer = new ServerPlayer(
-                server, server.overworld(), cookie.gameProfile(), cookie.clientInformation()
-            );
-            Connection connection = new Connection(PacketFlow.SERVERBOUND);
-            new EmbeddedChannel(connection);
-            server.getPlayerList().placeNewPlayer(connection, otherPlayer, cookie);
+            otherPlayer = new OtherPlayer(server);
         }
         
         if (tick < 0) {
-            if (otherPlayer.level() != server.overworld()) {
-                otherPlayer.teleport(new TeleportTransition(
-                    server.overworld(), Vec3.ZERO, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING
-                ));
-                ((ServerGamePacketListenerAccessor) otherPlayer.connection).ip_setAwaitingPositionFromClient(null);
-            }
-            otherPlayer.setPos(corridor.toWorld(new Vec3(0.3, GROUND, 0), false));
-            otherPlayer.setDeltaMovement(Vec3.ZERO);
-            // it has no client that confirms the position
-            ((ServerGamePacketListenerAccessor) otherPlayer.connection).ip_setAwaitingPositionFromClient(null);
-            otherPlayer.setXRot(0);
-            otherPlayer.setYRot(180);
-            otherPlayer.setYHeadRot(180);
-            otherPlayer.setOnGround(true);
+            otherPlayer.place(server.overworld(), corridor.toWorld(new Vec3(0.3, GROUND, 0), false), 180);
             return;
         }
         if (tick == 0) {
-            alignPackets(otherPlayer);
+            OtherPlayer.alignPackets(otherPlayer.player);
         }
         double z = -0.2158 * Math.min(tick, 35);
         double lastZ = -0.2158 * Math.min(tick - 1, 35);
         boolean crosses = lastZ >= PORTAL_Z && z < PORTAL_Z;
         boolean isBehind = corridor.kind != null && lastZ < PORTAL_Z;
         Vec3 pos = corridor.toWorld(new Vec3(0.3, GROUND, z), isBehind);
-        // it's what the packets of the client do
-        otherPlayer.setPos(pos);
-        float yaw = 180 + corridor.yawOffset(pos) + tick;
-        otherPlayer.setYRot(yaw);
-        otherPlayer.setYHeadRot(yaw);
+        otherPlayer.move(pos, 180 + corridor.yawOffset(pos) + tick);
         if (crosses && corridor.kind != null) {
-            Portal portal = server.overworld().getEntitiesOfClass(
-                Portal.class, otherPlayer.getBoundingBox().inflate(1), p -> p.getOriginPos().x < corridor.x + 2
-            ).getFirst();
-            ServerTeleportationManager.of(server).onPlayerTeleportedInClient(
-                otherPlayer, Level.OVERWORLD, otherPlayer.getEyePosition(), portal.getUUID()
-            );
+            otherPlayer.cross(portal -> portal.getOriginPos().x < corridor.x + 2);
         }
     }
     
@@ -492,13 +447,6 @@ public class SeamlessnessTest implements FabricClientGameTest {
             client -> findClientEntity(MOB_ID),
             (tick, corridor) -> helper.onServer(server -> moveMob(server, tick, corridor))
         );
-    }
-    
-    /** The position of most entities is not sent in every tick. */
-    private static void alignPackets(Entity entity) {
-        ChunkMap.TrackedEntity trackedEntity = ((IEChunkMap) ((ServerLevel) entity.level()).getChunkSource().chunkMap)
-            .ip_getEntityTrackerMap().get(entity.getId());
-        ((ServerEntityAccessor) ((TrackedEntityAccessor) trackedEntity).ip_getServerEntity()).ip_setTickCount(0);
     }
     
     private static final UUID MOB_ID = new UUID(3, 4);
@@ -519,7 +467,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
         }
         Entity mob = findServerEntity(server, MOB_ID);
         if (tick == 0) {
-            alignPackets(mob);
+            OtherPlayer.alignPackets(mob);
         }
         // it's a new object after going to another dimension
         ((Mob) mob).removeFreeWill();
@@ -637,7 +585,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
         }
     }
     
-    private static void resetAnimations(Entity entity) {
+    static void resetAnimations(Entity entity) {
         // the arms move slightly according to the age
         entity.tickCount = 1000;
         if (entity instanceof LivingEntity livingEntity) {
@@ -763,7 +711,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
                     ));
                 }
             }
-            double difference = comparesPictures ? getDifference(expectedFrame, actualFrame) : 0;
+            double difference = comparesPictures ? getDifference(expectedFrame.pixels, actualFrame.pixels) : 0;
             // a part of the block outline can be missing next to the portal
             boolean looksAlongPortal = name.contains("look_aside") || name.startsWith("turn_around");
             if (difference > (looksAlongPortal ? 0.001 : 0.0005)) {
@@ -783,11 +731,11 @@ public class SeamlessnessTest implements FabricClientGameTest {
     }
     
     /** The ratio of pixels that look different. */
-    private static double getDifference(Frame expected, Frame actual) {
+    static double getDifference(int[] expected, int[] actual) {
         int number = 0;
-        for (int i = 0; i < expected.pixels.length; i++) {
-            int a = expected.pixels[i];
-            int b = actual.pixels[i];
+        for (int i = 0; i < expected.length; i++) {
+            int a = expected[i];
+            int b = actual[i];
             int difference = Math.max(
                 Math.abs((a >> 16 & 255) - (b >> 16 & 255)),
                 Math.max(Math.abs((a >> 8 & 255) - (b >> 8 & 255)), Math.abs((a & 255) - (b & 255)))
@@ -796,7 +744,7 @@ public class SeamlessnessTest implements FabricClientGameTest {
                 number++;
             }
         }
-        return (double) number / expected.pixels.length;
+        return (double) number / expected.length;
     }
     
     private static void save(String name, Frame frame) {

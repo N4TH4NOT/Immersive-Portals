@@ -23,6 +23,7 @@ import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
 import qouteall.imm_ptl.core.render.ForceMainThreadRebuild;
 import qouteall.imm_ptl.core.render.GuiPortalRendering;
 import qouteall.imm_ptl.core.render.ImmPtlViewArea;
+import qouteall.imm_ptl.core.render.DestinationPreparation;
 import qouteall.imm_ptl.core.render.VisibleSectionDiscovery;
 import qouteall.imm_ptl.core.render.context_management.CloudContext;
 import qouteall.imm_ptl.core.render.context_management.LayerRenderContext;
@@ -114,6 +115,8 @@ public class IPModMainClient {
         ClientPortalAnimationManagement.init();
         
         VisibleSectionDiscovery.init();
+        
+        DestinationPreparation.init();
         
         ImmPtlViewArea.init();
         

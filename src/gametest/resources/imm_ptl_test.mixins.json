@@ -12,6 +12,7 @@
     "MixinCardinalLighting",
     "MixinDeltaTrackerTimer",
     "MixinLighting",
+    "MixinMinecraft",
     "SoundEngineAccessor"
   ],
   "injectors": {

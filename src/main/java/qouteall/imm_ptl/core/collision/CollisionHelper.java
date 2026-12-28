@@ -469,7 +469,7 @@ public class CollisionHelper {
     @Environment(EnvType.CLIENT)
     private static void updateClientCollidingStatus() {
         if (ClientWorldLoader.getIsInitialized()) {
-            CrossPortalEntityRenderer.cleanUp();
+            CrossPortalEntityRenderer.clearNearbyPortals();
             for (ClientLevel world : ClientWorldLoader.getClientWorlds()) {
                 updateCollidingPortalForWorld(world, 0);
             }

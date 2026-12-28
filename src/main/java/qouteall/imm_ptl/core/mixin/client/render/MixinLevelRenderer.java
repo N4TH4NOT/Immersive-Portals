@@ -373,6 +373,11 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
         return original.call(instance, sectionNode);
     }
     
+    @Override
+    public void ip_deferSectionUpdate(DeferredSectionUpdate update) {
+        ip_deferredSectionUpdates.put(update.update().sectionNode(), update);
+    }
+    
     /**
      * {@link LevelRenderer#compileSections(CameraRenderState)}
      */
@@ -399,7 +404,7 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
                     continue;
                 }
                 
-                boolean isNearby = SectionPos.of(update.sectionNode()).center()
+                boolean isNearby = deferred.cameraBlockPos() != null && SectionPos.of(update.sectionNode()).center()
                     .distSqr(deferred.cameraBlockPos()) < 768.0;
                 
                 boolean rebuildSync = ForceMainThreadRebuild.isCurrentFrameForceMainThreadRebuild() ||
