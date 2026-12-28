@@ -363,7 +363,14 @@ public class ClientTeleportationManager {
         
         if (vehicle != null) {
             TeleportationUtil.transformEntityVelocity(portal, vehicle, portalPointVelocity, oldVehiclePos);
+            player.getRootVehicle().getSelfAndPassengers()
+                .filter(entity -> entity != player)
+                .forEach(entity -> EntityPortalTransformation.rotateYaw(entity, portal));
         }
+        
+        ClientEntityCrossing.transformCloak(player, portal);
+        player.getRootVehicle().getSelfAndPassengers()
+            .forEach(EntityPortalTransformation::forgetSupportingBlock);
         
         ScaleUtils.onClientPlayerTeleported(portal);
         
@@ -699,30 +706,5 @@ public class ClientTeleportationManager {
             return false;
         });
         
-    }
-    
-    public static class RemoteCallables {
-        // living entities do position interpolation
-        // it may interpolate into unloaded chunks and stuck
-        // avoid position interpolation
-        public static void updateEntityPos(
-            ResourceKey<Level> dim,
-            int entityId,
-            Vec3 pos
-        ) {
-            ClientLevel world = ClientWorldLoader.getWorld(dim);
-            
-            Entity entity = world.getEntity(entityId);
-            
-            if (entity == null) {
-                Helper.err("cannot find entity to update position");
-                return;
-            }
-            
-            // both of them are important for Minecart
-            entity.setPos(pos);
-            entity.getInterpolation().cancel();
-            entity.setPos(pos);
-        }
     }
 }

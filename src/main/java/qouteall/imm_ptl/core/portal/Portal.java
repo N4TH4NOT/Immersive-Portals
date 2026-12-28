@@ -1104,7 +1104,8 @@ public class Portal extends Entity implements
         }
         
         // avoid cannot push minecart out of nether portal
-        if (entity instanceof AbstractMinecart && result.lengthSqr() < 0.5) {
+        // it would be noticeable if the minecart was moving
+        if (entity instanceof AbstractMinecart && result.lengthSqr() < 0.01) {
             result = result.scale(2);
         }
         

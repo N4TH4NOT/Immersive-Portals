@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core;
 
+import qouteall.imm_ptl.core.teleportation.ClientEntityCrossing;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -81,6 +82,8 @@ public class IPModMainClient {
         DubiousThings.init();
         
         CrossPortalEntityRenderer.init();
+        
+        ClientEntityCrossing.init();
         
         CollisionHelper.initClient();
         

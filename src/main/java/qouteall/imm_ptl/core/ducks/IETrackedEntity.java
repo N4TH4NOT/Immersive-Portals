@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.ducks;
 
+import qouteall.imm_ptl.core.portal.Portal;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
 
@@ -15,6 +16,8 @@ public interface IETrackedEntity {
     void ip_stopTrackingToAllPlayers();
     
     void ip_sendChanges();
+    
+    IEEntityTrackerEntry ip_getEntry();
     
     SectionPos ip_getLastSectionPos();
     

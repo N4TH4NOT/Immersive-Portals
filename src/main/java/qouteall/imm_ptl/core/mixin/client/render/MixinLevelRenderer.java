@@ -298,7 +298,7 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
         Operation<Void> original
     ) {
         CrossPortalEntityRenderer.submitEntity(
-            state, cameraState.pos, poseStack, output,
+            state, cameraState, poseStack, output,
             () -> original.call(instance, state, cameraState, x, y, z, poseStack, output)
         );
     }

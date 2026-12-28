@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.render;
 
+import qouteall.imm_ptl.core.teleportation.EntityPortalTransformation;
+import net.minecraft.util.Mth;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -189,15 +191,28 @@ public class TransformationManager {
                 finalPitch = -90 + (-90 - finalPitch);
             }
             
+            // Keep the difference between the directions of the view, the body and the hand.
+            // The yaw may be outside -180~180
+            float oldYaw = player.getYRot();
+            float oldPitch = player.getXRot();
+            float yawChange = Mth.wrapDegrees(finalYaw - oldYaw);
+            if (EntityPortalTransformation.isUpDirectionKept(portal) && currentAnimationDelta == null) {
+                yawChange = EntityPortalTransformation.getYawChange(portal, oldYaw);
+                finalPitch = oldPitch;
+            }
+            finalYaw = oldYaw + yawChange;
+            float pitchChange = finalPitch - oldPitch;
+            
             player.setYRot(finalYaw);
             player.setXRot(finalPitch);
             
-            player.yRotO = finalYaw;
-            player.xRotO = finalPitch;
-            player.yBob = finalYaw;
-            player.xBob = finalPitch;
-            player.yBobO = finalYaw;
-            player.xBobO = finalPitch;
+            player.yRotO += yawChange;
+            player.xRotO += pitchChange;
+            player.yBob += yawChange;
+            player.xBob += pitchChange;
+            player.yBobO += yawChange;
+            player.xBobO += pitchChange;
+            EntityPortalTransformation.rotateBody(player, yawChange);
             
             // now we need to keep immediate final rotation unchanged, to keep teleportation seamless.
             // no need to consider portalRot for now.

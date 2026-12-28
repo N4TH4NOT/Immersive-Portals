@@ -1,5 +1,8 @@
 package qouteall.imm_ptl.core.teleportation;
 
+import net.minecraft.server.level.ChunkMap;
+import qouteall.imm_ptl.core.ducks.IEEntityTrackerEntry;
+import qouteall.imm_ptl.core.ducks.IETrackedEntity;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
@@ -44,8 +47,10 @@ import qouteall.q_misc_util.my_util.MyTaskList;
 import qouteall.q_misc_util.my_util.WithDim;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -54,6 +59,10 @@ import java.util.stream.Stream;
 
 public class ServerTeleportationManager {
     private static final Logger LOGGER = LogUtils.getLogger();
+    
+    private record InterruptedSync(IEEntityTrackerEntry.SyncState state, Portal portal) {}
+    
+    private final Map<Integer, InterruptedSync> interruptedSyncs = new HashMap<>();
     
     private final Set<Entity> teleportingEntities = new HashSet<>();
     private final WeakHashMap<Entity, Long> lastTeleportGameTime = new WeakHashMap<>();
@@ -199,7 +208,12 @@ public class ServerTeleportationManager {
             
             recordLastPosition(player, dimensionBefore, oldFeetPos);
             
+            // the player may be riding
+            tellTrackersBeforeCrossing(player.getRootVehicle(), portal);
+            
             teleportPlayer(player, dimensionTo, newEyePos);
+            
+            onTeleportedThroughPortal(player.getRootVehicle(), portal);
             
             portal.onEntityTeleportedOnServer(player);
             
@@ -537,12 +551,14 @@ public class ServerTeleportationManager {
             return;
         }
         
-        Vec3 velocity = entity.getDeltaMovement();
         Vec3 oldPos = entity.position();
         
         List<Entity> passengerList = entity.getPassengers();
         
         Vec3 newEyePos = getRegularEntityTeleportedEyePos(entity, portal);
+        Vec3 newLastTickEyePos = portal.transformPoint(McHelper.getLastTickEyePos(entity));
+        
+        tellTrackersBeforeCrossing(entity, portal);
         
         TeleportationUtil.transformEntityVelocity(
             portal, entity, TeleportationUtil.PortalPointVelocity.ZERO, oldPos
@@ -560,21 +576,11 @@ public class ServerTeleportationManager {
             });
         }
         
-        McHelper.setEyePos(entity, newEyePos, newEyePos);
+        McHelper.setEyePos(entity, newEyePos, newLastTickEyePos);
         McHelper.updateBoundingBox(entity);
         
-        // living entities do position interpolation
-        // it may interpolate into unloaded chunks and stuck
-        // avoid position interpolation
-        McHelper.sendToTrackers(
-            entity,
-            McRemoteProcedureCall.createPacketToSendToClient(
-                "qouteall.imm_ptl.core.teleportation.ClientTeleportationManager.RemoteCallables.updateEntityPos",
-                entity.level().dimension(),
-                entity.getId(),
-                entity.position()
-            )
-        );
+        onTeleportedThroughPortal(entity, portal);
+        EntityPortalTransformation.transformMovementTarget(entity, portal);
         
         portal.onEntityTeleportedOnServer(entity);
         
@@ -584,15 +590,79 @@ public class ServerTeleportationManager {
         this.lastTeleportGameTime.put(entity, currGameTime);
     }
     
+    /**
+     * The clients display the movement with interpolation.
+     * They need to know that it continues on the other side of the portal.
+     */
+    private void tellTrackersBeforeCrossing(Entity rootVehicle, Portal portal) {
+        rootVehicle.getSelfAndPassengers().forEach(entity -> {
+            IEEntityTrackerEntry entry = getTrackerEntry(entity);
+            if (entry != null && portal.getDestDim() != portal.getOriginDim()) {
+                interruptedSyncs.put(entity.getId(), new InterruptedSync(entry.ip_getSyncState(), portal));
+            }
+            
+            Vec3 newPos = portal.transformPoint(McHelper.getEyePos(entity)).subtract(McHelper.getEyeOffset(entity));
+            McHelper.sendToTrackers(
+                entity,
+                McRemoteProcedureCall.createPacketToSendToClient(
+                    "qouteall.imm_ptl.core.teleportation.ClientEntityCrossing.RemoteCallables.onEntityCrossPortal",
+                    entity.level().dimension(),
+                    entity.getId(),
+                    portal.getUUID(),
+                    newPos
+                )
+            );
+        });
+    }
+    
+    /**
+     * An entity that goes to another dimension gets a new tracker.
+     * It should send the next packet at the time when the old tracker would have sent it.
+     */
+    public void onStartTracking(ChunkMap.TrackedEntity tracker) {
+        IETrackedEntity trackedEntity = (IETrackedEntity) tracker;
+        InterruptedSync sync = interruptedSyncs.remove(trackedEntity.ip_getEntity().getId());
+        if (sync != null && trackedEntity.ip_getEntity().level().dimension() == sync.portal.getDestDim()) {
+            trackedEntity.ip_getEntry().ip_continueSync(sync.state, sync.portal);
+        }
+    }
+    
+    private static @Nullable IEEntityTrackerEntry getTrackerEntry(Entity entity) {
+        ChunkMap.TrackedEntity tracker = McHelper.getIEChunkMap(entity.level().dimension())
+            .ip_getEntityTrackerMap().get(entity.getId());
+        return tracker == null ? null : ((IETrackedEntity) tracker).ip_getEntry();
+    }
+    
+    private static void onTeleportedThroughPortal(Entity rootVehicle, Portal portal) {
+        rootVehicle.getSelfAndPassengers().forEach(entity -> {
+            EntityPortalTransformation.rotateYaw(entity, portal);
+            EntityPortalTransformation.forgetSupportingBlock(entity);
+            
+            if (portal.getDestDim() == portal.getOriginDim()) {
+                IEEntityTrackerEntry entry = getTrackerEntry(entity);
+                if (entry != null) {
+                    entry.ip_onCrossPortal(portal);
+                }
+            }
+        });
+    }
+    
     private static Vec3 getRegularEntityTeleportedEyePos(Entity entity, Portal portal) {
-        // the teleportation is delayed by 1 tick
-        // the entity may be behind the portal or in front of the portal at this time
-        
         Vec3 eyePosThisTick = McHelper.getEyePos(entity);
         Vec3 eyePosLastTick = McHelper.getLastTickEyePos(entity);
         
+        // the teleportation is delayed by 1 tick
+        // the entity may be behind the portal or in front of the portal at this time
+        
         Vec3 deltaMovement = eyePosThisTick.subtract(eyePosLastTick);
         Vec3 deltaMovementDirection = deltaMovement.normalize();
+        
+        if (portal.isMovedThroughPortal(
+            eyePosLastTick.subtract(deltaMovement).subtract(deltaMovementDirection.scale(0.1)), eyePosThisTick
+        )) {
+            // don't interrupt the movement
+            return portal.transformPoint(eyePosThisTick);
+        }
         
         Vec3 collidingPoint = portal.rayTrace(
             eyePosThisTick.subtract(deltaMovementDirection.scale(5)),
@@ -603,9 +673,8 @@ public class ServerTeleportationManager {
             collidingPoint = eyePosLastTick;
         }
         
-        Vec3 result = portal.transformPoint(collidingPoint)
-            .add(deltaMovementDirection.scale(0.05));
-        return result;
+        return portal.transformPoint(collidingPoint)
+            .add(portal.transformLocalVecNonScale(deltaMovementDirection).scale(0.05));
     }
     
     /**

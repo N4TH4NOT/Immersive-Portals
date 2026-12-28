@@ -51,6 +51,7 @@ public abstract class MixinChunkMap_E implements IEChunkMap {
     private void redirectUpdatePlayers(
         TrackedEntity trackedEntity, List<ServerPlayer> playersList
     ) {
+        ServerTeleportationManager.of(level.getServer()).onStartTracking(trackedEntity);
         ((IETrackedEntity) trackedEntity).ip_updateEntityTrackingStatus();
     }
     

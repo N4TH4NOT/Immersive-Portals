@@ -183,7 +183,7 @@ public class SceneHelper implements AutoCloseable {
     
     /** Moves the player. The yaw 180 looks to negative z. */
     public void movePlayer(double x, double y, double z, float yaw, float pitch) {
-        command("tp @a %s %s %s %s %s".formatted(x, y, z, yaw, pitch));
+        command("tp @a[name=!other_player] %s %s %s %s %s".formatted(x, y, z, yaw, pitch));
         connection.waitForClientboundPackets();
     }
     

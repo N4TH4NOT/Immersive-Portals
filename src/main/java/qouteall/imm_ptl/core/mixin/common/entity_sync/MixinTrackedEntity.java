@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.mixin.common.entity_sync;
 
+import qouteall.imm_ptl.core.portal.Portal;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.SectionPos;
@@ -294,6 +295,11 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
     @Override
     public void ip_sendChanges() {
         serverEntity.sendChanges();
+    }
+    
+    @Override
+    public IEEntityTrackerEntry ip_getEntry() {
+        return (IEEntityTrackerEntry) serverEntity;
     }
     
     @Override

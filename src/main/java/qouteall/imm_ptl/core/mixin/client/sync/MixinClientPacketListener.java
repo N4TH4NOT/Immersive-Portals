@@ -1,5 +1,11 @@
 package qouteall.imm_ptl.core.mixin.client.sync;
 
+import qouteall.imm_ptl.core.teleportation.ClientEntityCrossing;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -266,6 +272,57 @@ public abstract class MixinClientPacketListener implements IEClientPlayNetworkHa
 //        ci.cancel();
 //
 //    }
+    
+    @WrapOperation(
+        method = "handleAddEntity",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;createEntityFromPacket(Lnet/minecraft/network/protocol/game/ClientboundAddEntityPacket;)Lnet/minecraft/world/entity/Entity;"
+        )
+    )
+    private Entity wrapCreateEntityFromPacket(
+        ClientPacketListener instance, ClientboundAddEntityPacket packet, Operation<Entity> original,
+        @Share("reused") LocalBooleanRef reused
+    ) {
+        Entity entity = ClientEntityCrossing.takeEntityFromOtherDimension(level, packet);
+        if (entity != null) {
+            reused.set(true);
+            return entity;
+        }
+        return original.call(instance, packet);
+    }
+    
+    @WrapOperation(
+        method = "handleAddEntity",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/Entity;recreateFromPacket(Lnet/minecraft/network/protocol/game/ClientboundAddEntityPacket;)V"
+        )
+    )
+    private void wrapRecreateFromPacket(
+        Entity instance, ClientboundAddEntityPacket packet, Operation<Void> original,
+        @Share("reused") LocalBooleanRef reused
+    ) {
+        if (reused.get()) {
+            ClientEntityCrossing.updateReusedEntity(instance, packet);
+        }
+        else {
+            original.call(instance, packet);
+        }
+    }
+    
+    @WrapWithCondition(
+        method = "handleAddEntity",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;postAddEntitySoundInstance(Lnet/minecraft/world/entity/Entity;)V"
+        )
+    )
+    private boolean shouldStartEntitySound(
+        ClientPacketListener instance, Entity entity, @Share("reused") LocalBooleanRef reused
+    ) {
+        return !reused.get();
+    }
     
     // for debugging
     @Inject(
