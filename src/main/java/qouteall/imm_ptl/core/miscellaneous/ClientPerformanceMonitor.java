@@ -14,7 +14,7 @@ import java.util.ArrayDeque;
 @Environment(EnvType.CLIENT)
 public class ClientPerformanceMonitor {
     
-    public static PerformanceLevel level = PerformanceLevel.medium;
+    public static PerformanceLevel level = PerformanceLevel.good;
     
     public static class Record {
         public final int FPS;
@@ -31,11 +31,14 @@ public class ClientPerformanceMonitor {
     private static int minimumFps = 60;
     private static int averageFreeMemoryMB = 1000;
     private static final int sampleNum = 20;
+    /** In ticks. The frame rate is always low while the terrain is appearing. That should not affect the portals. */
+    private static final int IGNORED_TIME_AFTER_JOINING = 100;
     
     private static int counter = 0;
     
     public static void updateEverySecond(int newFps) {
-        if (Minecraft.getInstance().player == null) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || player.tickCount < IGNORED_TIME_AFTER_JOINING) {
             return;
         }
         
@@ -70,6 +73,12 @@ public class ClientPerformanceMonitor {
     
     public static int getMinimumFps() {
         return minimumFps;
+    }
+    
+    /** @return whether the frame rate has been lower than that for some seconds. One slow second is not enough. */
+    public static boolean isSlowerThan(int fps, int seconds) {
+        return records.size() >= seconds &&
+            records.stream().skip(records.size() - seconds).allMatch(record -> record.FPS < fps);
     }
     
     public static int getAverageFreeMemoryMB() {

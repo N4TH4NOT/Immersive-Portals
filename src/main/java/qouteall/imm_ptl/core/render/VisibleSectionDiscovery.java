@@ -71,11 +71,11 @@ public class VisibleSectionDiscovery {
         nearbyResultHolder.clear();
         tempQueue.clear();
         
-        updateViewDistance();
+        Vec3 cameraPos = camera.position();
+        updateViewDistance(cameraPos);
         
         timeMark = System.nanoTime();
         
-        Vec3 cameraPos = camera.position();
         cameraSectionPos = SectionPos.of(BlockPos.containing(cameraPos));
         
         SectionPos modifiedVisibleSectionIterationOrigin = null;
@@ -126,10 +126,18 @@ public class VisibleSectionDiscovery {
         cleanUp();
     }
     
-    private static void updateViewDistance() {
+    private static void updateViewDistance(Vec3 cameraPos) {
         int distance = WorldRenderInfo.getRenderDistance();
+        if (!PortalRendering.isRendering()) {
+            viewDistance = distance;
+            return;
+        }
+        Portal portal = PortalRendering.getRenderingPortal();
+        double distanceToPortal = portal.getDistanceToNearestPointInPortal(
+            portal.inverseTransformPoint(cameraPos)
+        ) * Math.max(1, portal.getScale());
         viewDistance = PerformanceLevel.getPortalRenderingDistance(
-            ClientPerformanceMonitor.level, distance
+            ClientPerformanceMonitor.level, distance, (int) Math.ceil(distanceToPortal / 16)
         );
     }
     

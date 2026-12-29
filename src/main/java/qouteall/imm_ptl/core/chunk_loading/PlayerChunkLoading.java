@@ -1,5 +1,12 @@
 package qouteall.imm_ptl.core.chunk_loading;
 
+import qouteall.imm_ptl.core.ducks.IEWorld;
+import qouteall.imm_ptl.core.ducks.IETrackedEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.core.BlockPos;
+import qouteall.imm_ptl.core.McHelper;
+import qouteall.imm_ptl.core.portal.Portal;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
@@ -59,7 +66,7 @@ public class PlayerChunkLoading {
     // but if this is true, it will immediately update next tick
     public boolean shouldUpdateImmediately = false;
     
-    public PerformanceLevel performanceLevel = PerformanceLevel.bad;
+    public PerformanceLevel performanceLevel = PerformanceLevel.good;
     
     /**
      * Do similar functionality as {@link PlayerChunkSender},
@@ -67,6 +74,10 @@ public class PlayerChunkLoading {
      */
     public final boolean isMemoryConnection;
     private float desiredChunksPerTick = 9.0F;
+    
+    /** In ticks. A chunk is sent after that time even if the destination of a portal can't be loaded. */
+    private static final int MAX_WAITING_TIME = 60;
+    
     private float batchQuota;
     private int unacknowledgedBatches;
     private int maxUnacknowledgedBatches = 1;
@@ -159,6 +170,10 @@ public class PlayerChunkLoading {
                     return false;
                 }
                 
+                if (isWaitingForPortals(serverPlayer, world, record)) {
+                    return false;
+                }
+                
                 record.isLoadedToPlayer = true;
                 
                 if (sentNum.getValue() == 0) {
@@ -170,6 +185,7 @@ public class PlayerChunkLoading {
                 sendChunkPacket(
                     connection, world, tickingChunk
                 );
+                sendEntities(world, record);
                 
                 if (sentNum.getValue() >= maxSendNum) {
                     shouldStop.setValue(true);
@@ -184,6 +200,75 @@ public class PlayerChunkLoading {
         }
         
         this.batchQuota -= (float) sentNum.getValue();
+    }
+    
+    /**
+     * The terrain, the portals in it and the terrain behind these portals should appear at the same time.
+     * If the destination is also a chunk with a portal then both have to be loaded on the server but not sent.
+     * So two chunks never wait for each other.
+     */
+    private boolean isWaitingForPortals(
+        ServerPlayer player, ServerLevel level, ImmPtlChunkTracking.PlayerWatchRecord record
+    ) {
+        int time = level.getServer().getTickCount();
+        if (record.waitingSince == -1) {
+            record.waitingSince = time;
+        }
+        int waitingTime = time - record.waitingSince;
+        if (waitingTime > MAX_WAITING_TIME) {
+            return false;
+        }
+        if (!level.areEntitiesLoaded(record.chunkPos)) {
+            return true;
+        }
+        
+        for (Portal portal : getEntitiesInChunk(Portal.class, level, record.chunkPos)) {
+            ServerLevel destLevel = level.getServer().getLevel(portal.getDestDim());
+            if (destLevel == null || !portal.broadcastToPlayer(player)) {
+                continue;
+            }
+            long destChunkPos = ChunkPos.pack(BlockPos.containing(portal.getDestPos()));
+            var destRecords = ImmPtlChunkTracking.getWatchRecordForChunk(
+                portal.getDestDim(), ChunkPos.getX(destChunkPos), ChunkPos.getZ(destChunkPos)
+            );
+            var destRecord = destRecords == null ? null : destRecords.get(player);
+            if (destRecord == null) {
+                // the portal was loaded after the last update of the visible chunks
+                if (waitingTime < 2) {
+                    shouldUpdateImmediately = true;
+                    return true;
+                }
+            }
+            else if (!destRecord.isLoadedToPlayer) {
+                ChunkHolder chunkHolder =
+                    ((IEChunkMap) destLevel.getChunkSource().chunkMap).ip_getChunkHolder(destChunkPos);
+                if (chunkHolder == null || chunkHolder.getTickingChunk() == null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    
+    /** Normally it's updated only sometimes. {@link EntitySync#update(MinecraftServer)} */
+    private static void sendEntities(ServerLevel level, ImmPtlChunkTracking.PlayerWatchRecord record) {
+        var trackedEntities = ((IEChunkMap) level.getChunkSource().chunkMap).ip_getEntityTrackerMap();
+        for (Entity entity : getEntitiesInChunk(Entity.class, level, record.chunkPos)) {
+            if (trackedEntities.get(entity.getId()) instanceof IETrackedEntity trackedEntity) {
+                trackedEntity.ip_updateEntityTrackingStatus();
+            }
+        }
+    }
+    
+    private static <T extends Entity> List<T> getEntitiesInChunk(
+        Class<T> entityClass, ServerLevel level, long chunkPos
+    ) {
+        int x = ChunkPos.getX(chunkPos);
+        int z = ChunkPos.getZ(chunkPos);
+        return McHelper.findEntities(
+            entityClass, ((IEWorld) level).portal_getEntityLookup(),
+            x, x, level.getMinSectionY(), level.getMaxSectionY(), z, z, entity -> true
+        );
     }
     
     /**

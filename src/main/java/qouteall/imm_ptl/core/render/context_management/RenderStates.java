@@ -133,7 +133,7 @@ public class RenderStates {
         }
         else {
             if (lastPortalRenderInfos.size() > 10) {
-                if (ClientPerformanceMonitor.getAverageFps() < 8 || ClientPerformanceMonitor.getMinimumFps() < 6) {
+                if (ClientPerformanceMonitor.isSlowerThan(8, 3)) {
                     MyRenderHelper.client.gui.hud.setOverlayMessage(
                         Component.translatable("imm_ptl.laggy"),
                         false

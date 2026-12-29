@@ -85,6 +85,8 @@ public class ImmPtlChunkTracking {
         public boolean isLoadedToPlayer;
         public boolean isValid = true;
         public boolean isBoundary = false;
+        /** The server tick when the chunk could have been sent but had to wait for the destination of a portal. */
+        public int waitingSince = -1;
         // the light data is only sent on visibility boundary
         // as the client can calculate light from block data
         

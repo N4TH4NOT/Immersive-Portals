@@ -261,7 +261,8 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
             return false;
         }
         
-        return rec.distanceToSource * 16 + 8 <= effectiveRange;
+        // a portal without the terrain around it or the terrain without the portal would look wrong
+        return entity instanceof Portal || rec.distanceToSource * 16 + 8 <= effectiveRange;
     }
     
     @Override

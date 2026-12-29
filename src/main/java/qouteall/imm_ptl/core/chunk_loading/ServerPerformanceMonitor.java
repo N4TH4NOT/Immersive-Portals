@@ -10,7 +10,7 @@ public class ServerPerformanceMonitor {
     
     private static final int sampleNum = 20;
     
-    private static PerformanceLevel level = PerformanceLevel.bad;
+    private static PerformanceLevel level = PerformanceLevel.good;
     
     private static final LimitedLogger limitedLogger = new LimitedLogger(50);
     
