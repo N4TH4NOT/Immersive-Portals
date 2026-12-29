@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.render.lighting;
 
+import net.minecraft.util.ARGB;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -109,13 +111,32 @@ class PortalSeam {
     private static void submit(
         Map<ChunkSectionLayer, Mesh> meshes, PoseStack poseStack, OrderedSubmitNodeCollector collector
     ) {
+        if (meshes.isEmpty()) {
+            return;
+        }
+        float[] factors = ViewShading.getFactorsForRenderedLevel();
         meshes.forEach((layer, mesh) -> {
             RenderType renderType = layer == ChunkSectionLayer.SOLID ?
                 RenderTypes.solidMovingBlock() : RenderTypes.cutoutMovingBlock();
-            collector.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> mesh.forEach(
+            Mesh shadedMesh = factors == null ? mesh : shade(mesh, factors);
+            collector.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> shadedMesh.forEach(
                 quad -> quad.buffer(OverlayTexture.NO_OVERLAY, pose, buffer)
             ));
         });
+    }
+    
+    /** {@link ViewShading} */
+    private static Mesh shade(Mesh mesh, float[] factors) {
+        MutableMesh result = Renderer.get().mutableMesh();
+        mesh.forEach(quad -> {
+            QuadEmitter emitter = result.emitter().copyFrom(quad);
+            float factor = quad.shadeDirectionOverride() != null ? 1 : ViewShading.getFactor(factors, quad.lightFace());
+            for (int i = 0; i < 4; i++) {
+                emitter.color(i, ARGB.scaleRGB(quad.color(i), factor));
+            }
+            emitter.emit();
+        });
+        return result.immutableCopy();
     }
     
     private static class Builder {

@@ -1,5 +1,8 @@
 package qouteall.imm_ptl.core.compat.mixin.sodium;
 
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
@@ -169,5 +172,17 @@ public abstract class MixinSodiumRenderSectionManager implements IESodiumRenderS
         if (nestedView != null && nestedView.isWorldRendererShared) {
             ci.cancel();
         }
+    }
+    
+    /**
+     * Sodium ignores the request if the section is not built yet. But if it's being built,
+     * then it uses the data from before the change, for example without the light that comes through a portal.
+     */
+    @ModifyExpressionValue(
+        method = "scheduleRebuild",
+        at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;isBuilt()Z")
+    )
+    private boolean modifyIsBuilt(boolean isBuilt, @Local RenderSection section) {
+        return isBuilt || section.getPendingUpdate() == 0;
     }
 }

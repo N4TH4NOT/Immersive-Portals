@@ -26,6 +26,7 @@ import qouteall.imm_ptl.core.render.GuiPortalRendering;
 import qouteall.imm_ptl.core.render.ImmPtlViewArea;
 import qouteall.imm_ptl.core.render.DestinationPreparation;
 import qouteall.imm_ptl.core.render.lighting.PortalLighting;
+import qouteall.imm_ptl.core.render.lighting.ViewShading;
 import qouteall.imm_ptl.core.render.particle.PortalParticles;
 import qouteall.imm_ptl.core.compat.dynamic_lights_compatibility.PortalDynamicLights;
 import qouteall.imm_ptl.core.render.VisibleSectionDiscovery;
@@ -123,6 +124,8 @@ public class IPModMainClient {
         DestinationPreparation.init();
         
         PortalLighting.init();
+        
+        ViewShading.init();
         
         PortalParticles.init();
         

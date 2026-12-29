@@ -126,6 +126,19 @@ public class WorldRenderInfo {
     }
     
     /**
+     * @return the transformation from the world that is being rendered to the world of the player.
+     * It's null if the view does not depend on the view of the player.
+     */
+    public static @Nullable Matrix4f getAdditionalTransformation() {
+        if (renderInfoStack.stream().anyMatch(info -> info.overwriteCameraTransformation)) {
+            return null;
+        }
+        Matrix4f result = new Matrix4f();
+        applyAdditionalTransformations(result);
+        return result;
+    }
+    
+    /**
      * it's different from {@link PortalRendering#isRendering()}
      * when rendering cross portal third person view, this is true
      * but {@link PortalRendering#isRendering()} is false
