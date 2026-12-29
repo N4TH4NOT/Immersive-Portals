@@ -3,6 +3,7 @@ package qouteall.imm_ptl.core.render;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4d;
@@ -71,7 +72,26 @@ public class FrontClipping {
         
         Plane clipping = PortalRendering.getActiveClippingPlane();
         
-        return clipping == null ? null : getClipEquation(clipping, cameraPos, -ADJUSTMENT);
+        return clipping == null ? null : getClipEquation(clipping, cameraPos, -getAdjustment(clipping, cameraPos));
+    }
+    
+    /**
+     * If the plane was always moved backward by {@link #ADJUSTMENT}, then a thin line of the blocks behind the portal
+     * would be visible at the edges of blocks. So it's only moved to the surface of the blocks.
+     */
+    private static double getAdjustment(Plane clipping, Vec3 cameraPos) {
+        Vec3 normal = clipping.normal();
+        Direction direction = Direction.getApproximateNearest(normal.x, normal.y, normal.z);
+        if (normal.dot(direction.getUnitVec3()) < 0.999999) {
+            return ADJUSTMENT;
+        }
+        double coordinate = clipping.pos().get(direction.getAxis());
+        double distanceToBlocks = (coordinate - Math.round(coordinate)) * direction.getAxisDirection().getStep();
+        // the coordinates in the shaders are not exact
+        double tolerance = 2.0E-5 + 4.0E-6 * clipping.pos().distanceTo(cameraPos);
+        return Math.min(
+            ADJUSTMENT, tolerance + (distanceToBlocks > 0 && distanceToBlocks < ADJUSTMENT ? distanceToBlocks : 0)
+        );
     }
     
     /**
