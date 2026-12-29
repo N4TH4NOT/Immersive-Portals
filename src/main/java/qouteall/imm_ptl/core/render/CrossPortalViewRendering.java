@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.render;
 
+import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -185,9 +186,15 @@ public class CrossPortalViewRendering {
             .setDoRenderHand(client.options.getCameraType().isFirstPerson())
             .build();
         
-        IPCGlobal.renderer.invokeWorldRendering(
-            worldRenderInfo, client.gameRenderer.mainRenderTarget(), null
-        );
+        PortalRendering.setCameraPath(path.portals);
+        try {
+            IPCGlobal.renderer.invokeWorldRendering(
+                worldRenderInfo, client.gameRenderer.mainRenderTarget(), null
+            );
+        }
+        finally {
+            PortalRendering.setCameraPath(List.of());
+        }
         
         camera.setPosition(realCameraPos);
         

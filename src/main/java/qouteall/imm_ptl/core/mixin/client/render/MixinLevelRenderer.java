@@ -351,11 +351,7 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
     private void onSubmitFeatures(
         LevelRenderState levelRenderState, SubmitNodeCollector output, boolean renderOutline, CallbackInfo ci
     ) {
-        if (PortalRendering.isRendering()) {
-            PortalLighting.submitSeam(
-                PortalRendering.getRenderingPortal(), levelRenderState.cameraRenderState.pos, output
-            );
-        }
+        PortalLighting.submitSeam(levelRenderState.cameraRenderState.pos, output);
     }
     
     @WrapOperation(

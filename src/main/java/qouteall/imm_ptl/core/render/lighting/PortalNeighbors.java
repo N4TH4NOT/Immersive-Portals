@@ -75,8 +75,12 @@ public class PortalNeighbors {
     /** Not null when drawing the surface where that portal cuts through the current block. */
     private @Nullable Side cuttingSide;
     
-    private PortalNeighbors(List<Side> sides) {
+    /** The one that is only for the view of the portal */
+    private final @Nullable Side destination;
+    
+    private PortalNeighbors(List<Side> sides, @Nullable Side destination) {
         this.sides = sides;
+        this.destination = destination;
     }
     
     static boolean isCuttingBlocks(UnilateralPortalState state) {
@@ -91,32 +95,29 @@ public class PortalNeighbors {
     
     /** @return null if there is no portal near the section, which is the usual case */
     public static @Nullable PortalNeighbors create(ClientLevel level, SectionPos section) {
-        AABB box = null;
-        List<Side> sides = null;
+        return PortalLighting.getAreas(level).isEmpty() ? null : create(
+            level, AABB.encapsulatingFullBlocks(section.origin(), section.origin().offset(15, 15, 15)), null
+        );
+    }
+    
+    /**
+     * @param destination the destination of a portal that only works in one direction, or null
+     * @return null if there is no portal near the box
+     */
+    static @Nullable PortalNeighbors create(ClientLevel level, AABB box, PortalLighting.@Nullable Area destination) {
+        AABB nearbyBox = box.inflate(RANGE);
+        List<Side> sides = new ArrayList<>();
+        Side destinationSide = destination == null ? null : createSide(destination, destination.borderBox);
+        if (destinationSide != null) {
+            sides.add(destinationSide);
+        }
         for (PortalLighting.Area area : PortalLighting.getAreas(level)) {
-            if (box == null) {
-                box = AABB.encapsulatingFullBlocks(
-                    section.origin(), section.origin().offset(15, 15, 15)
-                ).inflate(RANGE);
-            }
-            if (!area.isActive() || !area.borderBox.intersects(box)) {
-                continue;
-            }
-            Side side = createSide(area, box);
+            Side side = area.isActive() && area.borderBox.intersects(nearbyBox) ? createSide(area, nearbyBox) : null;
             if (side != null) {
-                if (sides == null) {
-                    sides = new ArrayList<>();
-                }
                 sides.add(side);
             }
         }
-        return sides == null ? null : new PortalNeighbors(sides);
-    }
-    
-    /** @return null if there is nothing on the other side */
-    static @Nullable PortalNeighbors create(PortalLighting.Area area) {
-        Side side = createSide(area, area.borderBox);
-        return side == null ? null : new PortalNeighbors(List.of(side));
+        return sides.isEmpty() ? null : new PortalNeighbors(sides, destinationSide);
     }
     
     private static @Nullable Side createSide(PortalLighting.Area area, AABB box) {
@@ -143,27 +144,30 @@ public class PortalNeighbors {
         }
     }
     
-    /** @return whether the current block is in front of a portal */
-    boolean isBlockActive() {
-        return !activeSides.isEmpty();
+    /** @return whether the current block is at the destination */
+    boolean isAtDestination() {
+        return destination != null && activeSides.contains(destination);
     }
     
     /**
      * Same as {@link #drawCutBlock}, but without the parts that are not visible when looking through a portal.
+     * It's only for the blocks that are cut at the destination.
      */
     boolean drawFrontOfCutBlock(
         BlockState state, BlockStateModel model, PartRenderer renderer, PartRenderer cutRenderer
     ) {
         Side front = getCuttingSide(null);
-        if (front == null) {
+        if (front == null || front != destination) {
             return false;
         }
+        List<Side> otherSides = List.copyOf(activeSides);
         Vec3 normal = front.portalState.getNormal();
         Direction direction = Direction.getApproximateNearest(normal.x, normal.y, normal.z);
         double distance = front.portalState.transformGlobalToLocal(currentBlock).z();
         activeSides.add(front);
         renderer.draw(new CutBlockModel.Half(model, direction, getPlanePos(direction, distance)));
         activeSides.clear();
+        activeSides.addAll(otherSides);
         if (isUniformAlong(state, direction.getAxis())) {
             drawCut(front, direction, distance, model, cutRenderer);
         }

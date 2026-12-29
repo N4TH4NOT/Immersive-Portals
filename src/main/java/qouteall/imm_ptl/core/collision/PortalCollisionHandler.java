@@ -33,6 +33,10 @@ public class PortalCollisionHandler {
     public long lastActiveTime;
     public final List<PortalCollisionEntry> portalCollisions = new ArrayList<>();
     
+    /** The destination of the last portal, until the entity completely came out of it */
+    private @Nullable Plane exitPlane;
+    private @Nullable Level exitLevel;
+    
     public boolean isRecentlyCollidingWithPortal(Entity entity) {
         return getTiming(entity) - lastActiveTime < 20;
     }
@@ -83,7 +87,7 @@ public class PortalCollisionHandler {
     public Vec3 handleCollision(
         Entity entity, Vec3 attemptedMove
     ) {
-        if (portalCollisions.isEmpty()) {
+        if (!canChangeCollision(entity)) {
             return attemptedMove;
         }
         
@@ -279,14 +283,60 @@ public class PortalCollisionHandler {
         List<PortalCollisionEntry> portalCollisions
     ) {
         Direction gravity = GravityChangerInterface.invoker.getGravityDirection(entity);
+        PortalCollisionHandler handler = ((IEEntity) entity).ip_getPortalCollisionHandler();
+        Plane exitPlane = handler == null ? null : handler.getExitPlane(entity);
         
-        return CollisionHelper.handleCollisionWithShapeProcessor(
+        Vec3 result = CollisionHelper.handleCollisionWithShapeProcessor(
             entity, entity.getBoundingBox(), entity.level(),
             attemptedMove,
-            shape -> processThisSideCollisionShape(
-                shape, Helper.mappedListView(portalCollisions, e -> e.portal)
-            ),
+            shape -> {
+                VoxelShape shapeInFront = exitPlane == null ? shape :
+                    CollisionHelper.clipVoxelShape(shape, exitPlane.pos(), exitPlane.normal());
+                return shapeInFront == null ? null : processThisSideCollisionShape(
+                    shapeInFront, Helper.mappedListView(portalCollisions, e -> e.portal)
+                );
+            },
             gravity, 1);
+        
+        if (exitPlane != null && portalCollisions.isEmpty()) {
+            double backwardMovement = -result.dot(exitPlane.normal());
+            if (backwardMovement > 0 && CollisionHelper.getTotalBlockCollisionBox(
+                entity, originalBoundingBox.move(result).deflate(1.0E-5),
+                shape -> CollisionHelper.clipVoxelShape(shape, exitPlane.pos(), exitPlane.normal().scale(-1))
+            ) != null) {
+                // it can't go into the wall behind the destination
+                return result.add(exitPlane.normal().scale(backwardMovement));
+            }
+        }
+        return result;
+    }
+    
+    /**
+     * If no portal leads back then there can be a wall directly behind the destination.
+     * A part of the entity is still inside the wall when it arrives. That should not affect its movement.
+     *
+     * @return The entity should not collide with the blocks behind it.
+     */
+    public @Nullable Plane getExitPlane(Entity entity) {
+        if (exitPlane != null && (exitLevel != entity.level() || !isRecentlyCollidingWithPortal(entity) ||
+            CollisionHelper.isBoxFullyBehindPlane(
+                exitPlane.pos(), exitPlane.normal().scale(-1), entity.getBoundingBox()
+            )
+        )) {
+            exitPlane = null;
+            exitLevel = null;
+        }
+        return exitPlane;
+    }
+    
+    public void setExit(Entity entity, Portal portal) {
+        Plane clipping = portal.getInnerClipping();
+        // the entity should not fall through the floor behind a destination that is on the ground
+        boolean isWall = clipping != null && Math.abs(clipping.normal().dot(Vec3.atLowerCornerOf(
+            GravityChangerInterface.invoker.getGravityDirection(entity).getUnitVec3i()
+        ))) < 0.5;
+        exitPlane = isWall ? clipping : null;
+        exitLevel = entity.level();
     }
     
     @Nullable
@@ -348,6 +398,13 @@ public class PortalCollisionHandler {
     
     public @Nullable AABB getActiveCollisionBox(Entity entity, AABB rawBoundingBox) {
         AABB currentBox = rawBoundingBox;
+        Plane exitPlane = getExitPlane(entity);
+        if (exitPlane != null) {
+            currentBox = CollisionHelper.clipBox(currentBox, exitPlane.pos(), exitPlane.normal());
+            if (currentBox == null) {
+                return null;
+            }
+        }
         
         for (PortalCollisionEntry portalCollision : portalCollisions) {
             Portal portal = portalCollision.portal;
@@ -365,11 +422,15 @@ public class PortalCollisionHandler {
     }
     
     public static void updateCollidingPortalAfterTeleportation(
-        Entity entity, Vec3 newEyePos, Vec3 newLastTickEyePos, float partialTicks
+        Entity entity, @Nullable Portal portal, Vec3 newEyePos, Vec3 newLastTickEyePos, float partialTicks
     ) {
         ((IEEntity) entity).ip_clearCollidingPortal();
         // The block behind the exit should not push it. The colliding portal may be updated later.
-        ((IEEntity) entity).ip_getOrCreatePortalCollisionHandler().lastActiveTime = getTiming(entity);
+        PortalCollisionHandler handler = ((IEEntity) entity).ip_getOrCreatePortalCollisionHandler();
+        handler.lastActiveTime = getTiming(entity);
+        if (portal != null) {
+            handler.setExit(entity, portal);
+        }
         
         McHelper.setEyePos(entity, newEyePos, newLastTickEyePos);
         McHelper.updateBoundingBox(entity);
@@ -386,6 +447,11 @@ public class PortalCollisionHandler {
         
         McHelper.setEyePos(entity, newEyePos, newLastTickEyePos);
         McHelper.updateBoundingBox(entity);
+    }
+    
+    /** @return false if the entity collides with the blocks as usual */
+    public boolean canChangeCollision(Entity entity) {
+        return !portalCollisions.isEmpty() || getExitPlane(entity) != null;
     }
     
     public boolean hasCollisionEntry() {

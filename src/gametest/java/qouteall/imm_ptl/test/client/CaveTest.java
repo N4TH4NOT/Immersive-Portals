@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.test.client;
 
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
@@ -351,11 +352,55 @@ public class CaveTest implements FabricClientGameTest {
         dropTorch(new Vec3(x + 0.5, GROUND, 1));
         double far = getDifference(farDark, takePictures(x + DISTANCE, "dynamic_light_far", farViews).getFirst());
         helper.command("kill @e[type=item]");
-        helper.command("time set noon");
         LOGGER.info("dynamic light: {} % changed near the player, {} % at the destination", near * 100, far * 100);
         if (near < 0.2 || far > 0) {
             errors.add("The dynamic light goes in the wrong direction: %s near the player, %s at the destination".formatted(near, far));
         }
+        
+        // Those who look through the portal see the light of a torch on their side everywhere,
+        // as if it was one room. The light also goes through a second portal.
+        int reference = x + REFERENCE_DISTANCE;
+        int last = x + REFERENCE_DISTANCE + DISTANCE;
+        helper.onServer(server -> {
+            ServerLevel level = server.overworld();
+            for (int centerX : new int[]{reference, last}) {
+                fill(level, new BlockPos(centerX - 6, GROUND - 1, -8), new BlockPos(centerX + 6, GROUND - 1, 8), Blocks.CONCRETE.white());
+            }
+            for (int centerX : new int[]{x + DISTANCE, reference, last}) {
+                fill(level, new BlockPos(centerX - 4, GROUND, -7), new BlockPos(centerX + 4, GROUND + 5, -7), Blocks.CONCRETE.yellow());
+                fill(level, new BlockPos(centerX - 1, GROUND, -5), new BlockPos(centerX - 1, GROUND, -5), Blocks.OAK_SLAB);
+            }
+            for (int centerX : new int[]{x + DISTANCE, reference}) {
+                ArmorStand statue = new ArmorStand(level, centerX + 1.5, GROUND, -1.5);
+                statue.setYRot(30);
+                level.addFreshEntity(statue);
+            }
+        });
+        for (int portalCount = 1; portalCount <= 2; portalCount++) {
+            if (portalCount == 2) {
+                helper.onServer(server -> spawnPortal(
+                    server.overworld(), new Vec3(x + DISTANCE + 0.5, GROUND + HEIGHT / 2.0, -3), WIDTH, HEIGHT,
+                    Level.OVERWORLD, new Vec3(last + 0.5, GROUND + HEIGHT / 2.0, -3), p -> {}
+                ));
+                context.waitTicks(30);
+            }
+            float[][] views = {{0, 0, 3, 180, 25}, {-1, 0, 2, 200, 40}};
+            dropTorch(new Vec3(x + 0.5, GROUND, 1));
+            List<BufferedImage> actual = takePictures(x, "dynamic_light_through_%s_portals".formatted(portalCount), views);
+            helper.command("kill @e[type=item]");
+            dropTorch(new Vec3(reference + 0.5, GROUND, 1));
+            List<BufferedImage> expected = takePictures(reference, "dynamic_light_expected", views);
+            helper.command("kill @e[type=item]");
+            for (int i = 0; i < views.length; i++) {
+                double difference = getDifference(expected.get(i), actual.get(i));
+                LOGGER.info("dynamic light through {} portals, view {}: {} % different", portalCount, i, difference * 100);
+                if (difference > 0.002) {
+                    errors.add("The light of the torch looks different through %s portals: %s".formatted(portalCount, difference));
+                }
+            }
+        }
+        helper.command("kill @e[type=armor_stand]");
+        helper.command("time set noon");
     }
     
     private void dropTorch(Vec3 pos) {

@@ -208,6 +208,7 @@ public class ServerTeleportationManager {
             tellTrackersBeforeCrossing(player.getRootVehicle(), portal);
             
             teleportPlayer(player, dimensionTo, newEyePos);
+            ((IEEntity) player).ip_getOrCreatePortalCollisionHandler().setExit(player, portal);
             
             onTeleportedThroughPortal(player.getRootVehicle(), portal);
             
@@ -363,7 +364,7 @@ public class ServerTeleportationManager {
         player.connection.resetPosition();
         
         PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
-            player, newEyePos, newEyePos, 1
+            player, null, newEyePos, newEyePos, 1
         );
         
         Profiler.get().pop();
@@ -421,7 +422,7 @@ public class ServerTeleportationManager {
         
         Vec3 newEyePos = McHelper.getEyePos(player);
         PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
-            player, newEyePos, newEyePos, 1
+            player, null, newEyePos, newEyePos, 1
         );
         
         ImmPtlChunkTracking.immediatelyUpdateForPlayer(player);
@@ -573,7 +574,9 @@ public class ServerTeleportationManager {
             });
         }
         
-        PortalCollisionHandler.updateCollidingPortalAfterTeleportation(entity, newEyePos, newLastTickEyePos, 1);
+        PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
+            entity, portal, newEyePos, newLastTickEyePos, 1
+        );
         CrossPortalProjectile.onCrossed(entity, portal);
         
         onTeleportedThroughPortal(entity, portal);

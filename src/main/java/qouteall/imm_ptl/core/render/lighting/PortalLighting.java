@@ -1,5 +1,9 @@
 package qouteall.imm_ptl.core.render.lighting;
 
+import qouteall.imm_ptl.core.portal.animation.StableClientTimer;
+import qouteall.imm_ptl.core.render.context_management.PortalRendering;
+import qouteall.imm_ptl.core.compat.DynamicLightsInterface.ViewLights;
+import qouteall.imm_ptl.core.compat.DynamicLightsInterface;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -108,6 +112,7 @@ public class PortalLighting {
         private final boolean isReversed;
         /** Not null if the portal only works in one direction */
         private @Nullable PortalSeam seam;
+        private int updateCount = 0;
         private boolean isOneWay = false;
         
         private Area(Portal portal, ClientLevel level, boolean isReversed) {
@@ -244,6 +249,7 @@ public class PortalLighting {
     private static void cleanUp() {
         areas.clear();
         areasOfLevel.clear();
+        litSeams.clear();
     }
     
     static Collection<Area> getAreas(ClientLevel level) {
@@ -277,14 +283,14 @@ public class PortalLighting {
     }
     
     public static void onBlockChanged(ClientLevel level, BlockPos pos) {
-        if (!areas.isEmpty()) {
+        if (!areas.isEmpty() || !litSeams.isEmpty()) {
             onChanged(level, new AABB(pos).inflate(PortalNeighbors.RANGE));
         }
     }
     
     /** The blocks or the light changed. */
     public static void onSectionChanged(ClientLevel level, int sectionX, int sectionY, int sectionZ) {
-        if (!areas.isEmpty()) {
+        if (!areas.isEmpty() || !litSeams.isEmpty()) {
             onChanged(level, getSectionBox(SectionPos.asLong(sectionX, sectionY, sectionZ)));
         }
     }
@@ -292,7 +298,7 @@ public class PortalLighting {
     public static void onSectionsChanged(
         ClientLevel level, int minX, int minY, int minZ, int maxX, int maxY, int maxZ
     ) {
-        if (!areas.isEmpty()) {
+        if (!areas.isEmpty() || !litSeams.isEmpty()) {
             onChanged(level, getSectionBox(SectionPos.asLong(minX, minY, minZ))
                 .minmax(getSectionBox(SectionPos.asLong(maxX, maxY, maxZ))));
         }
@@ -306,6 +312,11 @@ public class PortalLighting {
     }
     
     private static void onChanged(ClientLevel level, AABB box) {
+        for (LitSeam litSeam : litSeams.values()) {
+            if (litSeam.level == level && litSeam.lightBox != null && litSeam.lightBox.intersects(box)) {
+                litSeam.isOutdated = true;
+            }
+        }
         for (Area area : areas.values()) {
             if (area.needsUpdate || !area.isActive()) {
                 continue;
@@ -319,6 +330,8 @@ public class PortalLighting {
     }
     
     private static void tick() {
+        long time = StableClientTimer.getStableTickTime();
+        litSeams.values().removeIf(litSeam -> Math.abs(time - litSeam.lastUsedTime) > 20);
         if (client.level == null || areas.isEmpty()) {
             return;
         }
@@ -391,8 +404,16 @@ public class PortalLighting {
         
         setLight(area, propagate(area));
         
+        area.updateCount++;
         Area destination = area.isOneWay ? Area.createReversed(area.portal) : null;
-        area.seam = destination == null ? null : PortalSeam.create(destination);
+        area.seam = destination == null ? null : PortalSeam.create(
+            destination.level, BlockPos.containing(destination.portalState.position()), destination, null
+        );
+    }
+    
+    public static boolean isOneWayPortal(Portal portal) {
+        Area area = areas.get(portal);
+        return area != null && area.isActive() && area.isOneWay;
     }
     
     private static boolean isOneWay(Portal portal) {
@@ -412,14 +433,65 @@ public class PortalLighting {
                 area.needsUpdate = true;
             }
         }
+        litSeams.clear();
     }
     
-    /** Called when rendering what is visible through the portal. */
-    public static void submitSeam(Portal portal, Vec3 cameraPos, SubmitNodeCollector collector) {
-        Area area = areas.get(portal);
-        if (area != null && area.seam != null && area.isActive()) {
-            area.seam.submit(cameraPos, collector);
+    /** The blocks that moving lights shine on only in one view */
+    private static class LitSeam {
+        private final ClientLevel level;
+        private final @Nullable Area area;
+        private final int areaUpdateCount;
+        private final ViewLights lights;
+        private final @Nullable AABB lightBox;
+        private final PortalSeam seam;
+        private boolean isOutdated = false;
+        private long lastUsedTime;
+        
+        private LitSeam(ClientLevel level, @Nullable Area area, ViewLights lights, BlockPos origin) {
+            this.level = level;
+            this.area = area;
+            this.areaUpdateCount = area == null ? 0 : area.updateCount;
+            this.lights = lights;
+            // the smooth lighting depends on the neighbors
+            this.lightBox = lights.getBox() == null ? null : lights.getBox().inflate(1);
+            this.seam = PortalSeam.create(
+                level, origin, area != null && area.isOneWay ? Area.createReversed(area.portal) : null, lights
+            );
         }
+        
+        private boolean canBeUsed(ClientLevel level, @Nullable Area area, ViewLights lights) {
+            return !isOutdated && this.level == level && this.area == area &&
+                (area == null || area.updateCount == areaUpdateCount) &&
+                (this.lights == lights || this.lights.isSimilarTo(lights));
+        }
+    }
+    
+    /** The key is what {@link PortalRendering#getViewPath} returns. */
+    private static final Map<List<Portal>, LitSeam> litSeams = new HashMap<>();
+    
+    /** Called when rendering a view. Draws the blocks that look different than in the other views. */
+    public static void submitSeam(Vec3 cameraPos, SubmitNodeCollector collector) {
+        List<Portal> path = PortalRendering.getViewPath();
+        Area area = PortalRendering.isRendering() ? areas.get(PortalRendering.getRenderingPortal()) : null;
+        if (area != null && !area.isActive()) {
+            area = null;
+        }
+        ViewLights lights = IPGlobal.enableLightThroughPortals ?
+            DynamicLightsInterface.invoker.getViewLights(path) : null;
+        if (lights == null) {
+            if (area != null && area.seam != null) {
+                area.seam.submit(cameraPos, collector);
+            }
+            return;
+        }
+        LitSeam litSeam = litSeams.get(path);
+        if (litSeam == null || !litSeam.canBeUsed(client.level, area, lights)) {
+            BlockPos origin = BlockPos.containing(area == null ? cameraPos : area.portal.getDestPos());
+            litSeam = new LitSeam(client.level, area, lights, origin);
+            litSeams.put(path, litSeam);
+        }
+        litSeam.lastUsedTime = StableClientTimer.getStableTickTime();
+        litSeam.seam.submit(cameraPos, collector);
     }
     
     private static void markBorderDirty(Area area) {

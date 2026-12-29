@@ -1,5 +1,11 @@
 package qouteall.imm_ptl.core.render.lighting;
 
+import net.minecraft.data.AtlasIds;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import qouteall.imm_ptl.core.compat.DynamicLightsInterface.ViewLights;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
 import net.minecraft.util.ARGB;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -40,6 +46,7 @@ import java.util.Map;
  * the portal. For them, the blocks on their side continue there. But without looking through the portal,
  * nothing at the destination may tell that there is a portal.
  * So these blocks are not in the meshes of the sections. They are drawn over them only in the view of the portal.
+ * It's the same for the blocks that a moving light on the side of the viewer shines on.
  */
 @Environment(EnvType.CLIENT)
 class PortalSeam {
@@ -60,37 +67,66 @@ class PortalSeam {
         this.cuts = cuts;
     }
     
-    /** @param area the destination, see {@link PortalLighting.Area#createReversed} */
-    static @Nullable PortalSeam create(PortalLighting.Area area) {
-        PortalNeighbors neighbors = PortalNeighbors.create(area);
-        if (neighbors == null) {
-            return null;
+    /**
+     * @param destination the destination of a portal that only works in one direction, or null,
+     *                    see {@link PortalLighting.Area#createReversed}
+     */
+    static PortalSeam create(
+        ClientLevel level, BlockPos origin, PortalLighting.@Nullable Area destination, @Nullable ViewLights lights
+    ) {
+        AABB lightBox = lights == null ? null : lights.getBox();
+        AABB box = destination == null ? lightBox :
+            lightBox == null ? destination.borderBox : destination.borderBox.minmax(lightBox);
+        if (box == null) {
+            return new PortalSeam(origin, Map.of(), Map.of());
         }
-        
-        ClientLevel level = area.level;
-        View view = new View(level, neighbors);
-        BlockPos origin = BlockPos.containing(area.portalState.position());
+        PortalNeighbors neighbors = PortalNeighbors.create(level, box, destination);
+        View view = new View(level, neighbors, lights);
         Builder meshes = new Builder(view, origin);
         Builder cuts = new Builder(view, origin);
         for (BlockPos pos : BlockPos.betweenClosed(
-            BlockPos.containing(area.borderBox.getMinPosition()), BlockPos.containing(area.borderBox.getMaxPosition())
+            BlockPos.containing(box.getMinPosition()), BlockPos.containing(box.getMaxPosition())
         )) {
-            if (!level.hasChunkAt(pos)) {
+            boolean isLit = lightBox != null && lights.canReach(pos);
+            boolean isAtBorder = destination != null && destination.borderBox.contains(Vec3.atCenterOf(pos));
+            if (!isLit && !isAtBorder || !level.hasChunkAt(pos)) {
                 continue;
             }
             BlockState state = level.getBlockState(pos);
-            if (state.getRenderShape() != RenderShape.MODEL) {
+            if (state.getRenderShape() != RenderShape.MODEL || !isAtBorder && isEnclosed(level, pos, state)) {
+                continue;
+            }
+            BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
+            if (neighbors == null) {
+                meshes.add(pos, state, model, false);
                 continue;
             }
             neighbors.beginBlock(pos.getX(), pos.getY(), pos.getZ());
-            BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
-            if (!neighbors.drawFrontOfCutBlock(
-                state, model, part -> meshes.add(pos, state, part), part -> cuts.add(pos, state, part)
-            ) && neighbors.isBlockActive()) {
-                meshes.add(pos, state, model);
+            if (neighbors.drawFrontOfCutBlock(
+                state, model, part -> meshes.add(pos, state, part, true), part -> cuts.add(pos, state, part, true)
+            )) {
+                continue;
+            }
+            boolean isAtDestination = neighbors.isAtDestination();
+            if ((isLit || isAtDestination) &&
+                !neighbors.drawCutBlock(state, model, part -> meshes.add(pos, state, part, isAtDestination))
+            ) {
+                meshes.add(pos, state, model, isAtDestination);
             }
         }
         return new PortalSeam(origin, meshes.build(), cuts.build());
+    }
+    
+    private static boolean isEnclosed(ClientLevel level, BlockPos pos, BlockState state) {
+        if (!state.isSolidRender()) {
+            return false;
+        }
+        for (Direction direction : Direction.values()) {
+            if (!level.getBlockState(pos.relative(direction)).isSolidRender()) {
+                return false;
+            }
+        }
+        return true;
     }
     
     void submit(Vec3 cameraPos, SubmitNodeCollector collector) {
@@ -149,10 +185,12 @@ class PortalSeam {
             this.origin = origin;
         }
         
-        void add(BlockPos pos, BlockState state, BlockStateModel model) {
+        /** @param usesNeighbors whether it's at the destination of the portal */
+        void add(BlockPos pos, BlockState state, BlockStateModel model, boolean usesNeighbors) {
             Minecraft client = Minecraft.getInstance();
             MutableMesh blockMesh = Renderer.get().mutableMesh();
             view.usedNeighbors = false;
+            view.usedLight = false;
             // the renderer remembers the shading of the last block, so it can't be used for several parts of a block
             Renderer.get().altModelBlockRenderer(
                 client.options.ambientOcclusion().get(), true, client.getBlockColors()
@@ -160,18 +198,33 @@ class PortalSeam {
                 blockMesh.emitter(), pos.getX() - origin.getX(), pos.getY() - origin.getY(),
                 pos.getZ() - origin.getZ(), view, pos, state, model, state.getSeed(pos)
             );
-            if (!view.usedNeighbors) {
+            if (!view.usedLight && !(usesNeighbors && view.usedNeighbors)) {
                 // it looks the same without the portal
                 return;
             }
             boolean isOpaque = ModelBlockRenderer.forceOpaque(client.options.cutoutLeaves().get(), state);
             blockMesh.forEach(quad -> {
                 ChunkSectionLayer layer = isOpaque ? ChunkSectionLayer.SOLID : quad.chunkLayer();
+                if (layer == ChunkSectionLayer.TRANSLUCENT && !hasTranslucentPixels(quad)) {
+                    // such as glass
+                    layer = ChunkSectionLayer.CUTOUT;
+                }
                 // translucent blocks can't be drawn twice
                 if (layer != ChunkSectionLayer.TRANSLUCENT) {
                     meshes.computeIfAbsent(layer, l -> Renderer.get().mutableMesh()).emitter().copyFrom(quad).emit();
                 }
             });
+        }
+        
+        private static boolean hasTranslucentPixels(QuadView quad) {
+            TextureAtlas atlas =
+                Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+            for (int i = 0; i < 4; i++) {
+                if (ARGB.alpha(quad.color(i)) != 255) {
+                    return true;
+                }
+            }
+            return atlas.spriteFinder().find(quad).contents().transparency().hasTranslucent();
         }
         
         Map<ChunkSectionLayer, Mesh> build() {
@@ -182,24 +235,38 @@ class PortalSeam {
     }
     
     /** The level as it looks through the portal */
-    private static class View implements BlockAndTintGetter, IEPortalNeighborHolder {
+    private static class View implements BlockAndTintGetter, IEPortalNeighborHolder, LitView {
         private final ClientLevel level;
-        private final PortalNeighbors neighbors;
+        private final @Nullable PortalNeighbors neighbors;
+        private final @Nullable ViewLights lights;
         private boolean usedNeighbors = false;
+        private boolean usedLight = false;
         
-        View(ClientLevel level, PortalNeighbors neighbors) {
+        View(ClientLevel level, @Nullable PortalNeighbors neighbors, @Nullable ViewLights lights) {
             this.level = level;
             this.neighbors = neighbors;
+            this.lights = lights;
+        }
+        
+        @Override
+        public double addViewLight(BlockPos pos, double dynamicLight) {
+            double viewLight = lights == null ? 0 : lights.getLevel(pos);
+            if (viewLight <= 0 || viewLight < dynamicLight || viewLight == dynamicLight && !lights.isTemporary()) {
+                return dynamicLight;
+            }
+            usedLight |= viewLight > getBrightness(LightLayer.BLOCK, pos);
+            return viewLight;
         }
         
         private PortalNeighbors.@Nullable Neighbor getNeighbor(BlockPos pos) {
-            PortalNeighbors.Neighbor neighbor = neighbors.get(pos.getX(), pos.getY(), pos.getZ());
+            PortalNeighbors.Neighbor neighbor =
+                neighbors == null ? null : neighbors.get(pos.getX(), pos.getY(), pos.getZ());
             usedNeighbors |= neighbor != null;
             return neighbor;
         }
         
         @Override
-        public PortalNeighbors ip_getPortalNeighbors() {
+        public @Nullable PortalNeighbors ip_getPortalNeighbors() {
             return neighbors;
         }
         

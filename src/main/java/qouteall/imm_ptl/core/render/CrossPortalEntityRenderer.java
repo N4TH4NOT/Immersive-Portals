@@ -293,6 +293,11 @@ public class CrossPortalEntityRenderer {
         }
         int blockLight = entity.isOnFire() ? 15 : world.getBrightness(LightLayer.BLOCK, pos);
         blockLight = DynamicLightsInterface.invoker.getBlockLight(entity, world, pos, blockLight);
+        DynamicLightsInterface.ViewLights viewLights =
+            DynamicLightsInterface.invoker.getViewLights(List.of(portal));
+        if (viewLights != null) {
+            blockLight = Math.max(blockLight, (int) viewLights.getLevel(pos));
+        }
         return LightCoordsUtil.pack(blockLight, world.getBrightness(LightLayer.SKY, pos));
     }
     

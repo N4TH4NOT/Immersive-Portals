@@ -1,5 +1,15 @@
 package qouteall.imm_ptl.core.compat.dynamic_lights_compatibility;
 
+import java.util.Optional;
+import java.util.Objects;
+import qouteall.q_misc_util.Helper;
+import qouteall.imm_ptl.core.render.lighting.PortalLighting;
+import qouteall.imm_ptl.core.render.lighting.LitView;
+import qouteall.imm_ptl.core.render.context_management.PortalRendering;
+import qouteall.imm_ptl.core.portal.Mirror;
+import qouteall.imm_ptl.core.compat.DynamicLightsInterface.ViewLights;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.Direction;
 import dev.lambdaurora.lambdynlights.DynamicLightsConfig;
 import dev.lambdaurora.lambdynlights.engine.CellHasher;
 import dev.lambdaurora.lambdynlights.engine.DynamicLightingEngine;
@@ -50,7 +60,8 @@ import java.util.stream.Stream;
  * <p>
  * A light source near the destination of a portal also shines on the side from which it's seen through the portal.
  * It's added there at the position where it's seen. Nothing shines in the other direction, because the destination
- * should not change if there is no portal that leads back.
+ * should not change if there is no portal that leads back. Then the light is only added to the view of the portal,
+ * see {@link DynamicLightsInterface.ViewLights}.
  */
 @Environment(EnvType.CLIENT)
 public class PortalDynamicLights {
@@ -111,13 +122,23 @@ public class PortalDynamicLights {
     private static final Set<Entity> removedEntities = new HashSet<>();
     
     public static void init() {
-        IPGlobal.POST_CLIENT_TICK_EVENT.register(PortalDynamicLights::update);
+        IPGlobal.POST_CLIENT_TICK_EVENT.register(PortalDynamicLights::tick);
         DynamicLightsInterface.invoker = new DynamicLightsInterface.Invoker() {
             @Override
             public int getBlockLight(Entity entity, ClientLevel level, BlockPos pos, int blockLight) {
                 EntityDynamicLightSource source = (EntityDynamicLightSource) entity;
                 int ownLight = isEnabled ? source.getLuminance() : 0;
                 return Math.max(blockLight, Math.max(ownLight, (int) getLightLevel(level, pos)));
+            }
+            
+            @Override
+            public @Nullable ViewLights getViewLights(List<Portal> portals) {
+                return PortalDynamicLights.getViewLights(portals);
+            }
+            
+            @Override
+            public void onPlayerTeleported(Portal portal) {
+                PortalDynamicLights.onPlayerTeleported(portal);
             }
         };
     }
@@ -196,6 +217,8 @@ public class PortalDynamicLights {
         lightsOfLevel.clear();
         portalsToLevel.clear();
         removedEntities.clear();
+        viewLights.clear();
+        remainingLights.clear();
     }
     
     /** All levels are updated after ticking, so that the light on both sides belongs to the same position. */
@@ -204,12 +227,21 @@ public class PortalDynamicLights {
         isUpdateRequested = true;
     }
     
+    private static void tick() {
+        if (!remainingLights.isEmpty()) {
+            remainingLights.forEach(light -> light.age++);
+            remainingLights.removeIf(light -> light.age > FADING_TIME || light.level != Minecraft.getInstance().level);
+        }
+        update();
+    }
+    
     private static void update() {
         if (!isUpdateRequested || owner == null || !ClientWorldLoader.getIsInitialized()) {
             return;
         }
         isUpdateRequested = false;
         isEnabled = false;
+        viewLights.clear();
         boolean isRefreshing = owner.ip_takeRefreshRequest();
         
         lightsOfLevel.keySet().removeIf(level -> !ClientWorldLoader.getClientWorlds().contains(level));
@@ -236,7 +268,7 @@ public class PortalDynamicLights {
                     lights.placedSources.add(new PlacedSource(
                         entity.getDynamicLightId(), source instanceof Particle,
                         new Vec3(entity.getDynamicLightX(), entity.getDynamicLightY(), entity.getDynamicLightZ()),
-                        entity.getLuminance(), null
+                        entity.getLuminance(), null, 1
                     ));
                 }
             }
@@ -317,7 +349,7 @@ public class PortalDynamicLights {
             }
             PlacedSource result = new PlacedSource(
                 source.id, source.isParticle, visiblePos, source.luminance,
-                new Plane(portal.getOriginPos(), portal.getNormal())
+                new Plane(portal.getOriginPos(), portal.getNormal()), 1
             );
             lights.nextSourcesFromPortals.put(new Key(
                 source.isParticle ? -source.id - 1 : source.id, portal.getUUID(),
@@ -336,11 +368,7 @@ public class PortalDynamicLights {
         lights.placedSources.addAll(newSources.values());
         newSources.replaceAll((key, source) -> {
             PlacedSource old = oldSources.remove(key);
-            if (old != null && old.luminance == source.luminance &&
-                Math.abs(old.pos.x - source.pos.x) <= 0.1 &&
-                Math.abs(old.pos.y - source.pos.y) <= 0.1 &&
-                Math.abs(old.pos.z - source.pos.z) <= 0.1
-            ) {
+            if (old != null && old.isSimilarTo(source)) {
                 // the sections were built for this position
                 return old;
             }
@@ -378,10 +406,30 @@ public class PortalDynamicLights {
     
     public static double getLightLevel(BlockAndLightGetter view, BlockPos pos) {
         ClientLevel level = getLevel(view);
+        if (view instanceof LitView litView) {
+            return litView.addViewLight(pos, getLightLevelInAllViews(level, pos));
+        }
+        if (view instanceof IEPortalNeighborHolder) {
+            // the meshes of the sections are for all views
+            return getLightLevelInAllViews(level, pos);
+        }
         return getLightLevel(level == null ? Minecraft.getInstance().level : level, pos);
     }
     
+    /** It's for the things that are drawn separately for every view, such as entities. */
     public static double getLightLevel(@Nullable ClientLevel level, BlockPos pos) {
+        double result = getLightLevelInAllViews(level, pos);
+        Minecraft client = Minecraft.getInstance();
+        if (isEnabled && client.isSameThread() && level == client.level) {
+            ViewLights lights = getViewLights(PortalRendering.getViewPath());
+            if (lights != null) {
+                return Math.max(result, lights.getLevel(pos));
+            }
+        }
+        return result;
+    }
+    
+    private static double getLightLevelInAllViews(@Nullable ClientLevel level, BlockPos pos) {
         LevelLights lights = level == null ? null : lightsOfLevel.get(level);
         return lights == null ? 0 : lights.engine.getDynamicLightLevel(pos);
     }
@@ -395,14 +443,246 @@ public class PortalDynamicLights {
         return PortalParticles.getSqrDistanceToCamera(level, pos, Double.MAX_VALUE) < 32 * 32;
     }
     
+    /** The results since the last update */
+    private static final Map<List<Portal>, Optional<ViewLightsImpl>> viewLights = new HashMap<>();
+    
+    /**
+     * The lights that shone on the destination only in the view of the portal before the player went through it.
+     * The light that comes with the player will soon be in the meshes of the sections.
+     * The other ones stay behind the portal, so they slowly disappear.
+     */
+    private static final List<RemainingLight> remainingLights = new ArrayList<>();
+    
+    /** The unit is ticks. */
+    private static final int MESH_UPDATE_TIME = 10;
+    private static final int FADING_TIME = 40;
+    
+    private static class RemainingLight {
+        final ClientLevel level;
+        final PlacedSource source;
+        int age = 0;
+        
+        RemainingLight(ClientLevel level, PlacedSource source) {
+            this.level = level;
+            this.source = source;
+        }
+        
+        /** @return null if it's over */
+        @Nullable PlacedSource getSource() {
+            if (level != Minecraft.getInstance().level || level == null) {
+                return null;
+            }
+            LevelLights lights = lightsOfLevel.get(level);
+            if (lights != null) {
+                for (PlacedSource newSource : lights.placedSources) {
+                    if (newSource.id == source.id && newSource.isParticle == source.isParticle &&
+                        newSource.clipping == null
+                    ) {
+                        return age < MESH_UPDATE_TIME ? newSource : null;
+                    }
+                }
+            }
+            double strength = source.strength * (1 - (double) age / FADING_TIME);
+            return strength <= 0 ? null : new PlacedSource(
+                source.id, source.isParticle, source.pos, source.luminance, source.clipping, strength
+            );
+        }
+    }
+    
+    private static void onPlayerTeleported(Portal portal) {
+        if (owner == null || !isEnabled || !(portal.getDestWorld() instanceof ClientLevel destination)) {
+            return;
+        }
+        ViewLightsImpl lights = getViewLights(List.of(portal));
+        remainingLights.clear();
+        if (lights != null) {
+            for (PlacedSource source : lights.sources) {
+                remainingLights.add(new RemainingLight(destination, source));
+            }
+        }
+        // the light should immediately be on the other side
+        isUpdateRequested = true;
+        update();
+    }
+    
+    private static @Nullable ViewLightsImpl getViewLights(List<Portal> portals) {
+        if (!isEnabled || lightsOfLevel.isEmpty() || portals.isEmpty() && remainingLights.isEmpty()) {
+            return null;
+        }
+        Optional<ViewLightsImpl> result = viewLights.get(portals);
+        if (result == null) {
+            result = Optional.ofNullable(computeViewLights(portals));
+            viewLights.put(List.copyOf(portals), result);
+        }
+        return result.orElse(null);
+    }
+    
+    private static @Nullable ViewLightsImpl computeViewLights(List<Portal> portals) {
+        if (portals.isEmpty()) {
+            List<PlacedSource> sources = remainingLights.stream()
+                .map(RemainingLight::getSource).filter(Objects::nonNull).toList();
+            return sources.isEmpty() ? null : new ViewLightsImpl(sources, List.of(), true);
+        }
+        
+        Portal portal = portals.getLast();
+        if (portal instanceof Mirror ||
+            !(portal.level() instanceof ClientLevel level && portal.getDestWorld() instanceof ClientLevel destination)
+        ) {
+            return null;
+        }
+        ViewLightsImpl outerLights = getViewLights(portals.subList(0, portals.size() - 1));
+        List<PlacedSource> visibleSources = new ArrayList<>();
+        boolean isOneWay = PortalLighting.isOneWayPortal(portal);
+        if (outerLights != null) {
+            visibleSources.addAll(outerLights.sources);
+        }
+        if (isOneWay && lightsOfLevel.containsKey(level)) {
+            visibleSources.addAll(lightsOfLevel.get(level).placedSources);
+        }
+        
+        AABB portalBox = portal.getThinBoundingBox();
+        Plane clipping = new Plane(portal.getDestPos(), portal.getContentDirection());
+        List<PlacedSource> sources = new ArrayList<>();
+        for (PlacedSource source : visibleSources) {
+            if (source.luminance > 0 && portalBox.distanceToSqr(source.pos) < MAX_DISTANCE * MAX_DISTANCE &&
+                // it can be slightly behind the portal just before it goes to the other side
+                source.pos.subtract(portal.getOriginPos()).dot(portal.getNormal()) > -1
+            ) {
+                sources.add(new PlacedSource(
+                    source.id, source.isParticle, portal.transformPoint(source.pos),
+                    source.luminance, clipping, source.strength
+                ));
+            }
+        }
+        
+        // they are already in the meshes of the sections, but not in the blocks that are only drawn in this view
+        List<PlacedSource> ownSources = new ArrayList<>();
+        AABB destBox = Helper.transformBox(portalBox, portal::transformPoint);
+        double range = sources.isEmpty() ? MAX_DISTANCE + 2 : MAX_DISTANCE * 2 + 2;
+        if ((isOneWay || !sources.isEmpty()) && lightsOfLevel.containsKey(destination)) {
+            for (PlacedSource source : lightsOfLevel.get(destination).placedSources) {
+                if (source.luminance > 0 && destBox.distanceToSqr(source.pos) < range * range) {
+                    ownSources.add(source);
+                }
+            }
+        }
+        return sources.isEmpty() && ownSources.isEmpty() ? null :
+            new ViewLightsImpl(sources, ownSources, outerLights != null && outerLights.isTemporary);
+    }
+    
+    private static class ViewLightsImpl implements ViewLights {
+        private final List<PlacedSource> sources;
+        private final List<PlacedSource> ownSources;
+        private final boolean isTemporary;
+        private final @Nullable AABB box;
+        
+        private ViewLightsImpl(List<PlacedSource> sources, List<PlacedSource> ownSources, boolean isTemporary) {
+            this.sources = sources;
+            this.ownSources = ownSources;
+            this.isTemporary = isTemporary;
+            AABB box = null;
+            for (PlacedSource source : sources) {
+                AABB sourceBox = source.getBox();
+                box = box == null ? sourceBox : box.minmax(sourceBox);
+            }
+            this.box = box;
+        }
+        
+        @Override
+        public double getLevel(BlockPos pos) {
+            double result = 0;
+            for (PlacedSource source : sources) {
+                result = Math.max(result, source.getLevel(pos));
+            }
+            return result;
+        }
+        
+        @Override
+        public boolean canReach(BlockPos pos) {
+            Vec3 center = Vec3.atCenterOf(pos);
+            for (PlacedSource source : sources) {
+                if (source.pos.distanceToSqr(center) < MAX_DISTANCE * MAX_DISTANCE && !source.isClipped(center, 0.5)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        
+        @Override
+        public @Nullable AABB getBox() {
+            return box;
+        }
+        
+        @Override
+        public boolean isTemporary() {
+            return isTemporary;
+        }
+        
+        @Override
+        public boolean isSimilarTo(ViewLights other) {
+            return other instanceof ViewLightsImpl lights && isTemporary == lights.isTemporary &&
+                isSimilar(sources, lights.sources) && isSimilar(ownSources, lights.ownSources);
+        }
+        
+        private static boolean isSimilar(List<PlacedSource> a, List<PlacedSource> b) {
+            if (a.size() != b.size()) {
+                return false;
+            }
+            for (int i = 0; i < a.size(); i++) {
+                if (!a.get(i).isSimilarTo(b.get(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+    
     /**
      * A light source as it was when updating.
      *
      * @param clipping If it's not null then it only shines on this side of the plane.
+     * @param strength It's less than 1 for the lights that slowly disappear.
      */
     private record PlacedSource(
-        int id, boolean isParticle, Vec3 pos, int luminance, @Nullable Plane clipping
+        int id, boolean isParticle, Vec3 pos, int luminance, @Nullable Plane clipping, double strength
     ) implements DynamicLightSource {
+        private boolean isSimilarTo(PlacedSource other) {
+            return id == other.id && isParticle == other.isParticle && luminance == other.luminance &&
+                strength == other.strength &&
+                Math.abs(pos.x - other.pos.x) <= 0.1 &&
+                Math.abs(pos.y - other.pos.y) <= 0.1 &&
+                Math.abs(pos.z - other.pos.z) <= 0.1;
+        }
+        
+        private boolean isClipped(Vec3 point, double margin) {
+            return clipping != null && point.subtract(clipping.pos()).dot(clipping.normal()) < -margin;
+        }
+        
+        private double getLevel(BlockPos blockPos) {
+            return luminance <= 0 || isClipped(Vec3.atCenterOf(blockPos), MARGIN) ? 0 :
+                strength * SpatialLookupEntry.lightAtPos(pos.x, pos.y, pos.z, blockPos, luminance);
+        }
+        
+        /** It does not contain the blocks far behind the portal. */
+        private AABB getBox() {
+            AABB box = AABB.ofSize(pos, 2 * MAX_DISTANCE, 2 * MAX_DISTANCE, 2 * MAX_DISTANCE);
+            if (clipping == null) {
+                return box;
+            }
+            Vec3 normal = clipping.normal();
+            Direction direction = Direction.getApproximateNearest(normal.x, normal.y, normal.z);
+            if (normal.dot(direction.getUnitVec3()) < 0.9999) {
+                return box;
+            }
+            double distance = pos.subtract(clipping.pos()).dot(normal);
+            // positive if the box should become smaller
+            double cutLength = MAX_DISTANCE - distance - 1;
+            return cutLength <= 0 || cutLength >= 2 * MAX_DISTANCE ? box : box.contract(
+                -direction.getStepX() * cutLength, -direction.getStepY() * cutLength,
+                -direction.getStepZ() * cutLength
+            );
+        }
+        
         private void gatherSections(LongSet output) {
             DynamicLightSource.gatherClosestChunks(pos.x, pos.y, pos.z, output::add);
         }
@@ -429,16 +709,7 @@ public class PortalDynamicLights {
     private record Entry(int cellKey, PlacedSource source) implements SpatialLookupEntry {
         @Override
         public double getDynamicLightLevel(BlockPos pos) {
-            if (source.luminance <= 0) {
-                return 0;
-            }
-            Plane clipping = source.clipping;
-            if (clipping != null &&
-                Vec3.atCenterOf(pos).subtract(clipping.pos()).dot(clipping.normal()) < -MARGIN
-            ) {
-                return 0;
-            }
-            return SpatialLookupEntry.lightAtPos(source.pos.x, source.pos.y, source.pos.z, pos, source.luminance);
+            return source.getLevel(pos);
         }
     }
 }

@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.teleportation;
 
+import qouteall.imm_ptl.core.compat.DynamicLightsInterface;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -356,6 +357,7 @@ public class ClientTeleportationManager {
         
         McHelper.setEyePos(player, newThisTickEyePos, newLastTickEyePos);
         McHelper.updateBoundingBox(player);
+        DynamicLightsInterface.invoker.onPlayerTeleported(portal);
         
         Vec3 oldRealVelocity = McHelper.getWorldVelocity(player);
         TransformationManager.managePlayerRotationAndChangeGravity(portal);
@@ -386,7 +388,7 @@ public class ClientTeleportationManager {
         ));
         
         PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
-            player, newThisTickEyePos, newLastTickEyePos, RenderStates.getPartialTick()
+            player, portal, newThisTickEyePos, newLastTickEyePos, RenderStates.getPartialTick()
         );
         player.getRootVehicle().getSelfAndPassengers()
             .forEach(entity -> CrossPortalEntityRenderer.onEntityCrossed(entity, portal));
@@ -640,8 +642,16 @@ public class ClientTeleportationManager {
         Vec3 eyeOffset = GravityChangerInterface.invoker.getEyeOffset(player);
         
         AABB bottomHalfBox = playerBoundingBox.contract(eyeOffset.x / 2, eyeOffset.y / 2, eyeOffset.z / 2);
+        Plane exitPlane = portalCollisionHandler == null ? null : portalCollisionHandler.getExitPlane(player);
         Function<VoxelShape, VoxelShape> shapeFilter = c -> {
             VoxelShape curr = c;
+            if (exitPlane != null) {
+                // the wall behind the destination should not lift the player
+                curr = CollisionHelper.clipVoxelShape(curr, exitPlane.pos(), exitPlane.normal());
+                if (curr == null) {
+                    return null;
+                }
+            }
             for (Portal collidingPortal : collidingPortals) {
                 Plane outerClipping = collidingPortal.getPortalShape()
                     .getOuterClipping(collidingPortal.getThisSideState());

@@ -154,6 +154,15 @@ public class SmoothnessTest implements FabricClientGameTest {
                         helper.context.runOnClient(client -> addParticles(client, tick, x));
                     }
                 );
+                // the wall directly behind the destination should not stop or lift the player
+                compare(
+                    "one_way_diagonally", destination, CameraType.FIRST_PERSON, START, 145, 40,
+                    (tick, input, x) -> walkForAWhile(tick, input)
+                );
+                compare(
+                    "walk_diagonally", destination, CameraType.FIRST_PERSON, START, 145, 40,
+                    (tick, input, x) -> walkForAWhile(tick, input)
+                );
                 // the light sources are only on one side
                 compare(
                     "dark_run_back_and_forth", destination, CameraType.THIRD_PERSON_BACK, START, 180, 40,
@@ -168,6 +177,16 @@ public class SmoothnessTest implements FabricClientGameTest {
                                 helper.onServer(server -> holdTorch(server.getPlayerList().getPlayers().getFirst()));
                             }
                             runBackAndForth(tick, input, 80);
+                        }
+                    );
+                    // the player takes the light to the other side
+                    compare(
+                        "dark_torch_one_way", destination, CameraType.FIRST_PERSON, START, 180, 50,
+                        (tick, input, x) -> {
+                            if (tick == -1) {
+                                helper.onServer(server -> holdTorch(server.getPlayerList().getPlayers().getFirst()));
+                            }
+                            walkForAWhile(tick, input);
                         }
                     );
                     compare(
@@ -326,6 +345,15 @@ public class SmoothnessTest implements FabricClientGameTest {
         return 2.1 - 0.28 * (phase < 16 ? phase : 32 - phase);
     }
     
+    private static void walkForAWhile(int tick, TestInput input) {
+        if (tick == 0) {
+            input.holdKey(options -> options.keyUp);
+        }
+        if (tick == 25) {
+            input.releaseKey(options -> options.keyUp);
+        }
+    }
+    
     private void compare(
         String movementName, Destination destination, CameraType camera,
         Vec3 start, float yaw, int ticks, Movement movement
@@ -349,6 +377,8 @@ public class SmoothnessTest implements FabricClientGameTest {
                 }
             });
             List<Frame> expected = recordRegularly(x, camera, start, yaw, ticks, movement);
+            // the player should not go back through the portal
+            helper.movePlayer(Level.OVERWORLD, x + start.x, start.y, start.z, yaw, 10);
             helper.onServer(server -> spawnPortal(
                 // it's so wide that the camera cannot go around it
                 server.overworld(), new Vec3(x + 0.5, GROUND + 10, 0), 40, 20,
@@ -359,7 +389,9 @@ public class SmoothnessTest implements FabricClientGameTest {
                             new Vec3(0, 1, 0), -90 * destination.quarterTurns
                         ));
                     }
-                    PortalManipulation.completeBiWayBiFacedPortal(portal, p -> {}, p -> {}, Portal.ENTITY_TYPE);
+                    if (!movementName.contains("one_way")) {
+                        PortalManipulation.completeBiWayBiFacedPortal(portal, p -> {}, p -> {}, Portal.ENTITY_TYPE);
+                    }
                 }
             ));
             helper.onServer(server -> {
@@ -506,6 +538,12 @@ public class SmoothnessTest implements FabricClientGameTest {
                 context.runOnClient(SmoothnessTest::alignWalkAnimation);
             }
             context.waitTick();
+            if (Boolean.getBoolean("immptl.test.trace")) {
+                context.runOnClient(client -> LOGGER.info(
+                    "tick {}: {} {} {} {}", currentTick, client.player.position(), client.player.getDeltaMovement(),
+                    client.player.horizontalCollision, client.player.isSprinting()
+                ));
+            }
         }
         FrameTime.frameListener = null;
         FrameTime.createdItems = -1;

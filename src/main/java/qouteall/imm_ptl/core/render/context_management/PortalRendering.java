@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.render.context_management;
 
+import qouteall.imm_ptl.core.render.CrossPortalViewRendering;
+import java.util.ArrayList;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
@@ -28,6 +30,9 @@ import java.util.stream.Collectors;
 public class PortalRendering {
     private static final Stack<Portal> portalLayers = new Stack<>();
     private static boolean isRenderingCache = false;
+    /** The portals that the camera went through before the player, see {@link CrossPortalViewRendering} */
+    private static List<Portal> cameraPath = List.of();
+    private static List<Portal> viewPathCache = List.of();
     private static boolean isRenderingOddNumberOfMirrorsCache = false;
     
     public static void pushPortalLayer(Portal portal) {
@@ -50,6 +55,20 @@ public class PortalRendering {
             }
         }
         isRenderingOddNumberOfMirrorsCache = (mirrorNum % 2 == 1);
+        
+        List<Portal> viewPath = new ArrayList<>(cameraPath);
+        viewPath.addAll(portalLayers);
+        viewPathCache = List.copyOf(viewPath);
+    }
+    
+    public static void setCameraPath(List<Portal> portals) {
+        cameraPath = portals;
+        updateCache();
+    }
+    
+    /** @return the portals between the player and what is being rendered, beginning with the one near the player */
+    public static List<Portal> getViewPath() {
+        return viewPathCache;
     }
     
     //0 for rendering outer world

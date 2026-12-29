@@ -120,7 +120,7 @@ public abstract class MixinEntity implements IEEntity, ImmPtlEntityExtension {
         
         if (!IPGlobal.crossPortalCollision
             || ip_portalCollisionHandler == null
-            || !ip_portalCollisionHandler.hasCollisionEntry()
+            || !ip_portalCollisionHandler.canChangeCollision(entity)
         ) {
             Vec3 normalCollisionResult = collide(attemptedMove);
             return normalCollisionResult;

@@ -159,7 +159,7 @@ public class ClientEntityCrossing {
             CrossPortalProjectile.getEyePosAfterCrossing(projectile, portal, eyePos) : portal.transformPoint(eyePos);
         McHelper.setWorldVelocity(entity, newVelocity);
         PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
-            entity, newEyePos, portal.transformPoint(lastTickEyePos), 1
+            entity, portal, newEyePos, portal.transformPoint(lastTickEyePos), 1
         );
         CrossPortalProjectile.onCrossed(entity, portal);
         transformCloak(entity, portal);
