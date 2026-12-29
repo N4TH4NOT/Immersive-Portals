@@ -57,9 +57,10 @@ public class ViewShading {
         IPCGlobal.CLIENT_CLEANUP_EVENT.register(ViewShading::reset);
     }
     
-    private static void reset() {
+    public static void reset() {
         playerShading = null;
         playerRotation.identity();
+        updateEntityLighting();
     }
     
     private static float[] getWeights(float @Nullable [][] shading, double x, double y, double z) {

@@ -27,6 +27,7 @@ import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
 import qouteall.imm_ptl.test.mixin.MinecraftAccessor;
+import qouteall.q_misc_util.my_util.DQuaternion;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.UnaryOperator;
 
 import static qouteall.imm_ptl.test.TestPortals.fill;
 import static qouteall.imm_ptl.test.TestPortals.spawnPortal;
@@ -77,6 +79,8 @@ public class CaveTest implements FabricClientGameTest {
                 if (plane == 0) {
                     helper.scene("frame", x -> testFrame(x, false));
                     helper.scene("one_way_frame", x -> testFrame(x, true));
+                    helper.scene("rotated_tunnel", x -> testRotatedTunnel(x, false));
+                    helper.scene("one_way_rotated_tunnel", x -> testRotatedTunnel(x, true));
                     if (FabricLoader.getInstance().isModLoaded("lambdynlights")) {
                         helper.scene("one_way_dynamic_light", this::testDynamicLight);
                     }
@@ -326,6 +330,63 @@ public class CaveTest implements FabricClientGameTest {
         LOGGER.info("frame{}: the floor differs in {} %", suffix, difference * 100);
         if (difference > 0.0005) {
             errors.add("frame%s: the shadow in front of the portal differs in %.2f %%".formatted(suffix, difference * 100));
+        }
+    }
+    
+    /**
+     * The daylight gets darker from the entrance to the end of a tunnel. The part behind the portal has another direction.
+     * The portal is not exactly between two blocks, as if it was placed by hand.
+     * If the portal only works in one direction then the daylight doesn't go through, but the direction still doesn't matter.
+     */
+    private void testRotatedTunnel(int x, boolean isOneWay) {
+        String suffix = isOneWay ? "_one_way" : "";
+        int reference = x + REFERENCE_DISTANCE;
+        helper.onServer(server -> {
+            ServerLevel level = server.overworld();
+            buildTunnel(level, pos -> pos.offset(x, GROUND, 0), 0, 8, true);
+            buildTunnel(level, pos -> new BlockPos(x + DISTANCE - 1 - pos.getZ(), GROUND + pos.getY(), pos.getX()), -12, 0, false);
+            Portal portal = spawnPortal(
+                level, new Vec3(x, GROUND + 2.5, 0.001), 4, 5,
+                Level.OVERWORLD, new Vec3(x + DISTANCE + 0.001, GROUND + 2.5, 0),
+                p -> p.setRotation(DQuaternion.rotationByDegrees(new Vec3(0, 1, 0), -90))
+            );
+            if (isOneWay) {
+                buildTunnel(level, pos -> pos.offset(reference, GROUND, 0), 0, 8, true);
+                buildTunnel(level, pos -> pos.offset(reference + DISTANCE, GROUND, 0), -12, 0, false);
+                spawnPortal(
+                    level, new Vec3(reference, GROUND + 2.5, 0), 4, 5,
+                    Level.OVERWORLD, new Vec3(reference + DISTANCE, GROUND + 2.5, 0), p -> {}
+                );
+            }
+            else {
+                buildTunnel(level, pos -> pos.offset(reference, GROUND, 0), -12, 8, true);
+                PortalManipulation.completeBiWayPortal(portal, Portal.ENTITY_TYPE);
+            }
+        });
+        context.waitTicks(30);
+        float[][] views = {{-0.5F, 0, 5, 180, 10}, {0.5F, 0, 2, 150, 25}, {-1.5F, 0.5F, 1, 220, -20}};
+        List<BufferedImage> expected = takePictures(reference, "rotated_tunnel_expected" + suffix, views);
+        List<BufferedImage> actual = takePictures(x, "rotated_tunnel" + suffix, views);
+        for (int i = 0; i < views.length; i++) {
+            double difference = getDifference(expected.get(i), actual.get(i));
+            LOGGER.info("rotated_tunnel{}: picture {} differs in {} %", suffix, i, difference * 100);
+            if (difference > 0.001) {
+                errors.add("rotated_tunnel%s: picture %s differs in %.2f %%".formatted(suffix, i, difference * 100));
+            }
+        }
+    }
+    
+    /** @param isOpen whether the daylight comes in at the end with the larger z coordinate */
+    private static void buildTunnel(
+        ServerLevel level, UnaryOperator<BlockPos> transformation, int minZ, int maxZ, boolean isOpen
+    ) {
+        for (BlockPos pos : BlockPos.betweenClosed(-4, -2, minZ - 1, 3, 6, maxZ)) {
+            boolean isInside = pos.getX() >= -2 && pos.getX() <= 1 && pos.getY() >= 0 && pos.getY() <= 4 &&
+                pos.getZ() >= minZ && (isOpen || pos.getZ() < maxZ);
+            level.setBlockAndUpdate(
+                transformation.apply(pos.immutable()),
+                (isInside ? Blocks.AIR : Blocks.CONCRETE.white()).defaultBlockState()
+            );
         }
     }
     

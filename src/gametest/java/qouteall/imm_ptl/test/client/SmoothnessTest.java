@@ -41,6 +41,7 @@ import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
 import qouteall.imm_ptl.core.render.particle.PortalParticles;
 import qouteall.imm_ptl.test.mixin.HudAccessor;
+import qouteall.imm_ptl.core.render.lighting.ViewShading;
 import qouteall.q_misc_util.my_util.DQuaternion;
 
 import java.io.ByteArrayOutputStream;
@@ -384,6 +385,8 @@ public class SmoothnessTest implements FabricClientGameTest {
                     setLamps(server.overworld(), x, ORIGIN, Blocks.SEA_LANTERN);
                 }
             });
+            // the walls keep the shading of the last rotated portal for some time
+            helper.context.runOnClient(client -> ViewShading.reset());
             List<Frame> expected = recordRegularly(x, camera, start, yaw, ticks, movement);
             // the player should not go back through the portal
             helper.movePlayer(Level.OVERWORLD, x + start.x, start.y, start.z, yaw, 10);

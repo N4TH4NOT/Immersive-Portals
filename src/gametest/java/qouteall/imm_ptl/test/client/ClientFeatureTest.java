@@ -42,8 +42,9 @@ public class ClientFeatureTest implements FabricClientGameTest {
                 context.waitTicks(100);
                 for (int i = 0; i < 3; i++) {
                     BufferedImage image = helper.screenshot("gui_portal_" + i);
-                    checkHue(image, 0.3, 0.7, 40, "the glowstone inside the screen");
-                    checkHue(image, 0.7, 0.7, 40, "the glowstone inside the screen");
+                    // the average color of the texture depends on the angle
+                    checkHue(image, 0.3, 0.7, 35, 20, "the glowstone inside the screen");
+                    checkHue(image, 0.7, 0.7, 35, 20, "the glowstone inside the screen");
                     context.waitTicks(20);
                 }
                 context.getInput().pressKey(options -> options.keyInventory);

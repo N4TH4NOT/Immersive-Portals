@@ -30,6 +30,7 @@ import net.minecraft.client.renderer.WorldBorderRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import qouteall.imm_ptl.core.render.FrontClipping;
 import qouteall.imm_ptl.core.render.TerrainBufferSize;
 import net.minecraft.TracingExecutor;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -113,13 +114,6 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
     
     @Shadow
     private boolean currentFrameRendersEntityOutline;
-    
-    /** The shader of the lines contains the factor 255 / 256. */
-    @Unique
-    private static final float IP_OUTLINE_SCALE = 256 / 255F * (1 - 1 / 1024F);
-    
-    @Unique
-    private static final float IP_CRACKS_SCALE = 1 - 1 / 2048F;
     
     @Shadow
     protected abstract void scheduleTranslucentSectionResort(Vec3 cameraPos);
@@ -307,7 +301,8 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
         PoseStack poseStack, SubmitNodeCollector output, LevelRenderState levelRenderState, Operation<Void> original
     ) {
         ip_submitScaled(
-            IP_OUTLINE_SCALE, poseStack, () -> original.call(poseStack, output, levelRenderState)
+            // the shader of the lines contains the factor 255 / 256
+            256 / 255F * FrontClipping.getLayerScale(FrontClipping.OUTLINE_OFFSET), poseStack, () -> original.call(poseStack, output, levelRenderState)
         );
     }
     
@@ -317,7 +312,7 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
         PoseStack poseStack, SubmitNodeCollector output, LevelRenderState levelRenderState, Operation<Void> original
     ) {
         ip_submitScaled(
-            IP_CRACKS_SCALE, poseStack, () -> original.call(poseStack, output, levelRenderState)
+            FrontClipping.getLayerScale(FrontClipping.CRACKS_OFFSET), poseStack, () -> original.call(poseStack, output, levelRenderState)
         );
     }
     

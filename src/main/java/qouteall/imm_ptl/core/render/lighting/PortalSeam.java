@@ -51,6 +51,7 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.ducks.IEPortalNeighborHolder;
+import qouteall.imm_ptl.core.render.FrontClipping;
 
 import java.util.EnumMap;
 import java.util.Map;
@@ -64,9 +65,6 @@ import java.util.Map;
  */
 @Environment(EnvType.CLIENT)
 class PortalSeam {
-    /** They are slightly closer to the camera than the same blocks in the meshes of the sections. */
-    private static final float SCALE = 1 - 1 / 8192F;
-    
     /** Farther away the shading is not recognizable. */
     private static final double MAX_DISTANCE = 64;
     
@@ -254,7 +252,9 @@ class PortalSeam {
             submit(cuts, poseStack, output);
         }
         poseStack.setIdentity();
-        poseStack.scale(SCALE, SCALE, SCALE);
+        // slightly closer to the camera than the same blocks in the meshes of the sections
+        float scale = FrontClipping.getLayerScale(FrontClipping.SEAM_OFFSET);
+        poseStack.scale(scale, scale, scale);
         poseStack.translate(origin.getX() - cameraPos.x, origin.getY() - cameraPos.y, origin.getZ() - cameraPos.z);
         submit(strength == 1 ? meshes : getFadedMeshes(strength), poseStack, output);
     }

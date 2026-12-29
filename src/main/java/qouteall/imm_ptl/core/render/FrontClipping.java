@@ -31,6 +31,30 @@ public class FrontClipping {
     public static final double ADJUSTMENT = 0.01;
     
     /**
+     * The things on the surface of a block are scaled towards the camera, so that the surface doesn't hide them:
+     * the blocks of {@code PortalSeam}, the cracks on them and the outline.
+     * These offsets are as small as possible, see {@link #MAX_LAYER_OFFSET}.
+     *
+     * @see #getLayerScale
+     */
+    public static final float SEAM_OFFSET = 1 / 8192F;
+    public static final float CRACKS_OFFSET = 2 / 8192F;
+    /** The render type of the outline adds 2 / 8192. */
+    public static final float OUTLINE_OFFSET = 1.5F / 8192F;
+    
+    /**
+     * These things should also be visible if the surface is in the clipping plane, so it's moved backward by that.
+     * What is behind the portal then becomes visible, but it's thinner than a pixel.
+     */
+    private static final double MAX_LAYER_OFFSET = 3.8 / 8192;
+    
+    /** If the camera is closer to the clipping plane then the depth is less exact, so the offsets have to be larger. */
+    private static final double EXACT_DEPTH_DISTANCE = 0.1;
+    
+    /** The distance from the camera to the clipping plane of the view that is being rendered */
+    private static double cameraDistance = Double.POSITIVE_INFINITY;
+    
+    /**
      * When the camera is very close to the clipping plane, a moved near plane would harm depth precision.
      */
     private static final double MIN_DISTANCE = 0.02;
@@ -40,6 +64,8 @@ public class FrontClipping {
      * @param viewMatrix The matrix that converts from the world coordinate relative to the camera to the view coordinate.
      */
     public static void applyInnerClipping(Matrix4f projection, Matrix4fc viewMatrix, Vec3 cameraPos) {
+        cameraDistance = Double.POSITIVE_INFINITY;
+        
         if (IrisInterface.invoker.isShaders()) {
             // it's done in the shaders
             return;
@@ -88,10 +114,19 @@ public class FrontClipping {
         double coordinate = clipping.pos().get(direction.getAxis());
         double distanceToBlocks = (coordinate - Math.round(coordinate)) * direction.getAxisDirection().getStep();
         // the coordinates in the shaders are not exact
-        double tolerance = 2.0E-5 + 4.0E-6 * clipping.pos().distanceTo(cameraPos);
+        double tolerance = 2.0E-5 + 4.0E-6 * clipping.pos().distanceTo(cameraPos) +
+            MAX_LAYER_OFFSET * (Math.abs(clipping.getDistanceTo(cameraPos)) + EXACT_DEPTH_DISTANCE);
         return Math.min(
             ADJUSTMENT, tolerance + (distanceToBlocks > 0 && distanceToBlocks < ADJUSTMENT ? distanceToBlocks : 0)
         );
+    }
+    
+    /**
+     * @param offset for example {@link #SEAM_OFFSET}
+     * @return the factor for scaling things towards the camera
+     */
+    public static float getLayerScale(float offset) {
+        return 1 - offset * (float) Math.max(1, EXACT_DEPTH_DISTANCE / cameraDistance);
     }
     
     /**
@@ -126,9 +161,13 @@ public class FrontClipping {
         
         // the view bobbing moves the camera
         @Nullable Vector4d actualCameraPos = getCameraPosFromInverseProjection(inverse);
-        if (actualCameraPos != null && plane.dot(actualCameraPos) > -MIN_DISTANCE) {
-            // the plane is behind the camera or is near the camera
-            return;
+        if (actualCameraPos != null) {
+            double distance = -plane.dot(actualCameraPos);
+            if (distance < MIN_DISTANCE) {
+                // the plane is behind the camera or is near the camera
+                return;
+            }
+            cameraDistance = distance;
         }
         
         // The far plane will intersect with the original far plane at the farthest corner of the non-clipped area
