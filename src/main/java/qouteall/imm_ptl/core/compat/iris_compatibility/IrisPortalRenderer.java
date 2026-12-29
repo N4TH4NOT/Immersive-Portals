@@ -13,6 +13,7 @@ import org.apache.commons.lang3.mutable.MutableObject;
 import org.joml.Matrix4f;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.render.PortalArrival;
+import qouteall.imm_ptl.core.render.PortalPreparation;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.MyGameRenderer;
@@ -61,9 +62,9 @@ public class IrisPortalRenderer extends RendererUsingLayers {
     // The view is finished now
     @Override
     public void onBeforeHandRendering(Matrix4f modelView) {
-        List<Portal> portalsToRender = getPortalsToRender();
+        Tasks tasks = findTasks();
         
-        if (portalsToRender.isEmpty() && !PortalRendering.isRendering()) {
+        if (tasks.isEmpty() && (!PortalRendering.isRendering() || PortalPreparation.isPreparing())) {
             return;
         }
         
@@ -73,11 +74,20 @@ public class IrisPortalRenderer extends RendererUsingLayers {
         copyColor(mainTarget, finishedView);
         copyDepth(mainTarget, finishedView);
         
-        renderPortals(portalsToRender, RenderedView.getCurrent().withRenderTarget(finishedView));
+        renderPortals(tasks.portals(), RenderedView.getCurrent().withRenderTarget(finishedView));
+        
+        if (tasks.preparation() != null) {
+            prepare(tasks.preparation(), RenderedView.getCurrent());
+        }
         
         if (!PortalRendering.isRendering()) {
             copyColor(finishedView, mainTarget);
         }
+    }
+    
+    @Override
+    protected RenderTarget getInnerTarget(RenderedView outerView) {
+        return client.gameRenderer.mainRenderTarget;
     }
     
     @Override

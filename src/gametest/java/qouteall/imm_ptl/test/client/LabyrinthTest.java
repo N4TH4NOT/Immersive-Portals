@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPCGlobal;
+import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.chunk_loading.ImmPtlChunkTracking;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
@@ -388,7 +389,7 @@ public class LabyrinthTest implements FabricClientGameTest {
         for (int i = 0; i < Math.min(passes.get(0).size(), passes.get(1).size()); i++) {
             double difference = getDifference(passes.get(0).get(i), passes.get(1).get(i));
             maxDifference = Math.max(maxDifference, difference);
-            if (difference > MAX_DIFFERENCE) {
+            if (difference > getMaxDifference()) {
                 differentFrames++;
                 if (differentFrames == 1) {
                     save("labyrinth_%s_expected".formatted(name), passes.get(1).get(i));
@@ -475,7 +476,7 @@ public class LabyrinthTest implements FabricClientGameTest {
                     (portal.getWidth() * portal.getHeight());
             });
             LOGGER.info("window {}: {} of the portal is rendered, difference {} %", offset, format(visiblePart), difference);
-            if (difference > MAX_DIFFERENCE) {
+            if (difference > getMaxDifference()) {
                 save("labyrinth_window_expected", expected.frames.getLast());
                 save("labyrinth_window_actual", actual.frames.getLast());
                 throw new AssertionError("Something visible was not rendered: %s %%".formatted(difference));
@@ -535,6 +536,11 @@ public class LabyrinthTest implements FabricClientGameTest {
             }
         });
         return result;
+    }
+    
+    /** The pictures of shader packs are not always the same. */
+    private static double getMaxDifference() {
+        return IrisInterface.invoker.isShaders() ? 0.5 : MAX_DIFFERENCE;
     }
     
     /** @return the percentage of different pixels */

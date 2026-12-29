@@ -31,8 +31,8 @@ import java.util.List;
 public class RendererUsingLayers extends PortalRenderer {
     
     /** What should be rendered in the current view */
-    private record Tasks(List<Portal> portals, @Nullable PortalPreparation.Task preparation) {
-        private boolean isEmpty() {
+    protected record Tasks(List<Portal> portals, @Nullable PortalPreparation.Task preparation) {
+        public boolean isEmpty() {
             return portals.isEmpty() && preparation == null;
         }
     }
@@ -45,7 +45,7 @@ public class RendererUsingLayers extends PortalRenderer {
         return !currentTasks.isEmpty();
     }
     
-    private Tasks findTasks() {
+    protected Tasks findTasks() {
         List<Portal> portals = getPortalsToRender();
         Vec3 cameraPos = CHelper.getCurrentCameraPos();
         if (PortalPreparation.isPreparing()) {
@@ -68,7 +68,7 @@ public class RendererUsingLayers extends PortalRenderer {
         }
     }
     
-    private void prepare(PortalPreparation.Task task, RenderedView outerView) {
+    protected void prepare(PortalPreparation.Task task, RenderedView outerView) {
         if (PortalRendering.getPortalLayer() + 1 > PortalRendering.getMaxPortalLayer()) {
             return;
         }
@@ -77,7 +77,7 @@ public class RendererUsingLayers extends PortalRenderer {
         PortalRendering.popPortalLayer();
     }
     
-    private static RenderTarget getInnerTarget(RenderedView outerView) {
+    protected RenderTarget getInnerTarget(RenderedView outerView) {
         RenderTarget outerTarget = outerView.renderTarget();
         return LayerRenderContext.get(WorldRenderInfo.getRenderingLayer() + 1)
             .getRenderTarget(outerTarget.width, outerTarget.height);
