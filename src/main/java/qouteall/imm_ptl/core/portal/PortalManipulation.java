@@ -465,6 +465,17 @@ public class PortalManipulation {
         ));
     }
     
+    /**
+     * When something comes out of a portal that only works in one direction, a part of it is still on the other side.
+     * @return a portal that is not in the level but leads back, or null if there is a real one
+     */
+    public static @Nullable Portal createMissingReversePortal(Portal portal) {
+        if (portal instanceof Mirror || portal.getDestWorld() == null || findReversePortal(portal) != null) {
+            return null;
+        }
+        return createReversePortal(portal, Portal.ENTITY_TYPE);
+    }
+    
     @Nullable
     public static Portal findFlippedPortal(Portal portal) {
         return Helper.getFirstNullable(McHelper.findEntitiesRough(

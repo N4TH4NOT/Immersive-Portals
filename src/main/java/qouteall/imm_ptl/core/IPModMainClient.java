@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core;
 
+import qouteall.imm_ptl.core.render.CrossPortalViewRendering;
 import qouteall.imm_ptl.core.teleportation.ClientEntityCrossing;
 import qouteall.imm_ptl.core.teleportation.CrossPortalSound;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -89,6 +90,7 @@ public class IPModMainClient {
         DubiousThings.init();
         
         CrossPortalEntityRenderer.init();
+        CrossPortalViewRendering.init();
         
         ClientEntityCrossing.init();
         CrossPortalSound.init();

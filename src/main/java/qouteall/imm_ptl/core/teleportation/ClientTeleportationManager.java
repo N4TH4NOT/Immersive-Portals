@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.teleportation;
 
+import qouteall.imm_ptl.core.render.CrossPortalViewRendering;
+import qouteall.imm_ptl.core.render.lighting.PortalLighting;
 import qouteall.imm_ptl.core.compat.DynamicLightsInterface;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.api.EnvType;
@@ -357,6 +359,8 @@ public class ClientTeleportationManager {
         
         McHelper.setEyePos(player, newThisTickEyePos, newLastTickEyePos);
         McHelper.updateBoundingBox(player);
+        PortalLighting.onPlayerTeleported(portal);
+        CrossPortalViewRendering.onPlayerTeleported(portal);
         DynamicLightsInterface.invoker.onPlayerTeleported(portal);
         
         Vec3 oldRealVelocity = McHelper.getWorldVelocity(player);

@@ -1,5 +1,8 @@
 package qouteall.imm_ptl.core.render;
 
+import qouteall.imm_ptl.core.portal.Mirror;
+import qouteall.imm_ptl.core.portal.PortalManipulation;
+import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.client.Camera;
@@ -35,6 +38,41 @@ public class CrossPortalViewRendering {
     public static final Minecraft client = Minecraft.getInstance();
     
     private static final int MAX_PORTAL_NUM = 8;
+    
+    /** Near the last portal the view bobbing can still move the camera back. */
+    private static final double MIN_EXIT_DISTANCE = 0.5;
+    
+    /**
+     * Leads back through the last portal of the player if that portal only works in one direction.
+     * In third person view the camera still has to follow the player through it.
+     */
+    private static @Nullable Portal exitPortal;
+    
+    public static void init() {
+        IPCGlobal.CLIENT_CLEANUP_EVENT.register(() -> exitPortal = null);
+    }
+    
+    public static void onPlayerTeleported(Portal portal) {
+        exitPortal = PortalManipulation.createMissingReversePortal(portal);
+    }
+    
+    private static void updateExitPortal(Vec3 headPos, Path path) {
+        if (exitPortal != null && !path.portals.contains(exitPortal) && (
+            exitPortal.level() != client.level ||
+                headPos.subtract(exitPortal.getOriginPos()).dot(exitPortal.getNormal()) > MIN_EXIT_DISTANCE
+        )) {
+            exitPortal = null;
+        }
+    }
+    
+    /**
+     * In third person view the camera looks back at the player.
+     * It would only see the back of a portal that doesn't lead back.
+     */
+    private static boolean canCameraGoThrough(Portal portal) {
+        return client.options.getCameraType().isFirstPerson() || portal instanceof Mirror ||
+            PortalManipulation.findReversePortal(portal) != null;
+    }
     
     /** Follows a straight line through portals. */
     private static class Path {
@@ -73,15 +111,26 @@ public class CrossPortalViewRendering {
                 }
                 
                 Pair<Portal, RayTraceResult> portalHit = portals.size() >= MAX_PORTAL_NUM ? null :
-                    PortalUtils.raytracePortals(level, pos, end, true, p -> true).orElse(null);
+                    PortalUtils.raytracePortals(
+                        level, pos, end, true, CrossPortalViewRendering::canCameraGoThrough
+                    ).orElse(null);
                 if (portalHit != null && !portalHit.getFirst().canTeleportEntity(entity)) {
                     portalHit = null;
                 }
+                Portal portal = portalHit == null ? null : portalHit.getFirst();
                 Vec3 segmentEnd = portalHit == null ? end : portalHit.getSecond().hitPos();
+                
+                if (portals.isEmpty() && exitPortal != null && exitPortal.level() == level) {
+                    Vec3 exitHit = exitPortal.rayTrace(pos, end);
+                    if (exitHit != null && exitHit.distanceToSqr(pos) <= segmentEnd.distanceToSqr(pos)) {
+                        portal = exitPortal;
+                        segmentEnd = exitHit;
+                    }
+                }
                 
                 if (checkBlocks) {
                     // the surface of a block behind the portal can be exactly on the portal
-                    Vec3 blockCheckEnd = portalHit == null ? segmentEnd : segmentEnd.lerp(
+                    Vec3 blockCheckEnd = portal == null ? segmentEnd : segmentEnd.lerp(
                         pos, Math.min(1, 0.0001 / Math.max(0.0001, segmentEnd.distanceTo(pos)))
                     );
                     BlockHitResult blockHit = level.clip(new ClipContext(
@@ -94,12 +143,11 @@ public class CrossPortalViewRendering {
                     }
                 }
                 
-                if (portalHit == null) {
+                if (portal == null) {
                     pos = end;
                     return 1;
                 }
                 
-                Portal portal = portalHit.getFirst();
                 progress += (1 - progress) * (segmentEnd.distanceTo(pos) / length);
                 portals.add(portal);
                 level = portal.getDestinationWorld();
@@ -127,7 +175,13 @@ public class CrossPortalViewRendering {
         double progress = path.moveTo(to, true);
         
         if (path.portals.isEmpty()) {
-            return vanillaResult;
+            boolean startsInsideWall = PortalUtils.raytracePortals(
+                level, head, from, true, portal -> !canCameraGoThrough(portal)
+            ).isPresent();
+            // the wall can be directly behind the portal
+            return !startsInsideWall ? vanillaResult : level.clip(new ClipContext(
+                head, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity
+            ));
         }
         
         Vec3 location = from.lerp(to, progress);
@@ -158,6 +212,7 @@ public class CrossPortalViewRendering {
         
         Path path = new Path(cameraEntity, client.level, headPos);
         path.moveTo(TransformationManager.getIsometricAdjustedCameraPos(camera), false);
+        updateExitPortal(headPos, path);
         
         if (path.portals.isEmpty()) {
             return false;

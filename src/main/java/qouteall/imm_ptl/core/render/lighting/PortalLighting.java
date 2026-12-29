@@ -250,6 +250,7 @@ public class PortalLighting {
         areas.clear();
         areasOfLevel.clear();
         litSeams.clear();
+        exit = null;
     }
     
     static Collection<Area> getAreas(ClientLevel level) {
@@ -459,39 +460,112 @@ public class PortalLighting {
             );
         }
         
-        private boolean canBeUsed(ClientLevel level, @Nullable Area area, ViewLights lights) {
-            return !isOutdated && this.level == level && this.area == area &&
-                (area == null || area.updateCount == areaUpdateCount) &&
-                (this.lights == lights || this.lights.isSimilarTo(lights));
+        /** The blocks or the portal changed. */
+        private boolean isWrong(ClientLevel level, @Nullable Area area) {
+            return isOutdated || this.level != level || this.area != area ||
+                area != null && area.updateCount != areaUpdateCount;
         }
+        
+        private boolean canBeUsed(ClientLevel level, @Nullable Area area, ViewLights lights) {
+            return !isWrong(level, area) && (this.lights == lights || this.lights.isSimilarTo(lights));
+        }
+    }
+    
+    /**
+     * The player just came out of a portal that only works in one direction. What was corrected in the view of the
+     * portal slowly turns into what the destination really looks like.
+     */
+    private static class Exit {
+        private final ClientLevel level;
+        /** Null if the player then went through another portal */
+        private final @Nullable Area area;
+        private final double startTime;
+        
+        private Exit(ClientLevel level, @Nullable Area area, double startTime) {
+            this.level = level;
+            this.area = area;
+            this.startTime = startTime;
+        }
+    }
+    
+    /** The unit is ticks. */
+    private static final double EXIT_DURATION = 20;
+    
+    private static @Nullable Exit exit;
+    
+    private static double getTime() {
+        return StableClientTimer.getStableTickTime() + StableClientTimer.getStablePartialTicks();
+    }
+    
+    public static void onPlayerTeleported(Portal portal) {
+        Area area = areas.get(portal);
+        if (isOneWayPortal(portal)) {
+            exit = new Exit(client.level, area, getTime());
+        }
+        else if (getExitStrength() > 0) {
+            exit = new Exit(client.level, null, exit.startTime);
+        }
+    }
+    
+    /** @return how much of the view of the last portal remains, between 0 and 1 */
+    public static float getExitStrength() {
+        if (exit == null) {
+            return 0;
+        }
+        double strength = 1 - (getTime() - exit.startTime) / EXIT_DURATION;
+        if (strength <= 0 || strength > 1.1 || exit.level != client.level) {
+            exit = null;
+            return 0;
+        }
+        return (float) Math.min(strength, 1);
     }
     
     /** The key is what {@link PortalRendering#getViewPath} returns. */
     private static final Map<List<Portal>, LitSeam> litSeams = new HashMap<>();
     
+    /** When a light is moving then the game should not spend all of its time on it. */
+    private static final int LIT_SEAM_PAUSE_RATIO = 8;
+    private static long nextLitSeamTime = 0;
+    
     /** Called when rendering a view. Draws the blocks that look different than in the other views. */
     public static void submitSeam(Vec3 cameraPos, SubmitNodeCollector collector) {
         List<Portal> path = PortalRendering.getViewPath();
-        Area area = PortalRendering.isRendering() ? areas.get(PortalRendering.getRenderingPortal()) : null;
-        if (area != null && !area.isActive()) {
-            area = null;
+        float strength = path.isEmpty() ? getExitStrength() : 1;
+        if (strength <= 0) {
+            return;
+        }
+        Area area;
+        if (path.isEmpty()) {
+            area = exit.area;
+        }
+        else {
+            // the view bobbing can also move the camera through a portal before the player
+            area = areas.get(path.getLast());
+            if (area != null && !area.isActive()) {
+                area = null;
+            }
         }
         ViewLights lights = IPGlobal.enableLightThroughPortals ?
             DynamicLightsInterface.invoker.getViewLights(path) : null;
         if (lights == null) {
             if (area != null && area.seam != null) {
-                area.seam.submit(cameraPos, collector);
+                area.seam.submit(cameraPos, collector, strength);
             }
             return;
         }
         LitSeam litSeam = litSeams.get(path);
-        if (litSeam == null || !litSeam.canBeUsed(client.level, area, lights)) {
+        if (litSeam == null || !litSeam.canBeUsed(client.level, area, lights) &&
+            (litSeam.isWrong(client.level, area) || System.nanoTime() > nextLitSeamTime)
+        ) {
+            long startTime = System.nanoTime();
             BlockPos origin = BlockPos.containing(area == null ? cameraPos : area.portal.getDestPos());
             litSeam = new LitSeam(client.level, area, lights, origin);
             litSeams.put(path, litSeam);
+            long endTime = System.nanoTime();
+            nextLitSeamTime = endTime + (endTime - startTime) * LIT_SEAM_PAUSE_RATIO;
         }
         litSeam.lastUsedTime = StableClientTimer.getStableTickTime();
-        litSeam.seam.submit(cameraPos, collector);
+        litSeam.seam.submit(cameraPos, collector, strength);
     }
     
     private static void markBorderDirty(Area area) {

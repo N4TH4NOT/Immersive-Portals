@@ -154,6 +154,14 @@ public class SmoothnessTest implements FabricClientGameTest {
                         helper.context.runOnClient(client -> addParticles(client, tick, x));
                     }
                 );
+                compare(
+                    "one_way_third_person", destination, CameraType.THIRD_PERSON_BACK, START, 180, 60,
+                    (tick, input, x) -> walkForAWhile(tick, input)
+                );
+                compare(
+                    "one_way_other_player", destination, CameraType.FIRST_PERSON, new Vec3(1.4, GROUND, 5.5), 170, 14,
+                    (tick, input, x) -> helper.onServer(server -> moveOtherPlayer(server, tick, x, destination))
+                );
                 // the wall directly behind the destination should not stop or lift the player
                 compare(
                     "one_way_diagonally", destination, CameraType.FIRST_PERSON, START, 145, 40,

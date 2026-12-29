@@ -1,7 +1,7 @@
 package qouteall.imm_ptl.core.compat.dynamic_lights_compatibility;
 
+import net.minecraft.util.Mth;
 import java.util.Optional;
-import java.util.Objects;
 import qouteall.q_misc_util.Helper;
 import qouteall.imm_ptl.core.render.lighting.PortalLighting;
 import qouteall.imm_ptl.core.render.lighting.LitView;
@@ -229,8 +229,10 @@ public class PortalDynamicLights {
     
     private static void tick() {
         if (!remainingLights.isEmpty()) {
-            remainingLights.forEach(light -> light.age++);
-            remainingLights.removeIf(light -> light.age > FADING_TIME || light.level != Minecraft.getInstance().level);
+            ticksSinceTeleportation++;
+            if (PortalLighting.getExitStrength() <= 0) {
+                remainingLights.clear();
+            }
         }
         update();
     }
@@ -268,7 +270,7 @@ public class PortalDynamicLights {
                     lights.placedSources.add(new PlacedSource(
                         entity.getDynamicLightId(), source instanceof Particle,
                         new Vec3(entity.getDynamicLightX(), entity.getDynamicLightY(), entity.getDynamicLightZ()),
-                        entity.getLuminance(), null, 1
+                        entity.getLuminance(), null
                     ));
                 }
             }
@@ -349,7 +351,7 @@ public class PortalDynamicLights {
             }
             PlacedSource result = new PlacedSource(
                 source.id, source.isParticle, visiblePos, source.luminance,
-                new Plane(portal.getOriginPos(), portal.getNormal()), 1
+                new Plane(portal.getOriginPos(), portal.getNormal())
             );
             lights.nextSourcesFromPortals.put(new Key(
                 source.isParticle ? -source.id - 1 : source.id, portal.getUUID(),
@@ -407,7 +409,7 @@ public class PortalDynamicLights {
     public static double getLightLevel(BlockAndLightGetter view, BlockPos pos) {
         ClientLevel level = getLevel(view);
         if (view instanceof LitView litView) {
-            return litView.addViewLight(pos, getLightLevelInAllViews(level, pos));
+            return litView.getMovingLightLevel(pos, p -> getLightLevelInAllViews(level, p));
         }
         if (view instanceof IEPortalNeighborHolder) {
             // the meshes of the sections are for all views
@@ -423,7 +425,9 @@ public class PortalDynamicLights {
         if (isEnabled && client.isSameThread() && level == client.level) {
             ViewLights lights = getViewLights(PortalRendering.getViewPath());
             if (lights != null) {
-                return Math.max(result, lights.getLevel(pos));
+                double viewLevel = Math.max(result, lights.getLevel(pos));
+                return PortalRendering.getViewPath().isEmpty() ?
+                    Mth.lerp(PortalLighting.getExitStrength(), result, viewLevel) : viewLevel;
             }
         }
         return result;
@@ -449,56 +453,49 @@ public class PortalDynamicLights {
     /**
      * The lights that shone on the destination only in the view of the portal before the player went through it.
      * The light that comes with the player will soon be in the meshes of the sections.
-     * The other ones stay behind the portal, so they slowly disappear.
+     * The other ones stay behind the portal, so they slowly disappear, see {@link PortalLighting#getExitStrength}.
      */
-    private static final List<RemainingLight> remainingLights = new ArrayList<>();
+    private static final List<PlacedSource> remainingLights = new ArrayList<>();
+    private static int ticksSinceTeleportation = 0;
     
     /** The unit is ticks. */
     private static final int MESH_UPDATE_TIME = 10;
-    private static final int FADING_TIME = 40;
     
-    private static class RemainingLight {
-        final ClientLevel level;
-        final PlacedSource source;
-        int age = 0;
-        
-        RemainingLight(ClientLevel level, PlacedSource source) {
-            this.level = level;
-            this.source = source;
+    private static List<PlacedSource> getRemainingLights() {
+        if (PortalLighting.getExitStrength() <= 0) {
+            return List.of();
         }
-        
-        /** @return null if it's over */
-        @Nullable PlacedSource getSource() {
-            if (level != Minecraft.getInstance().level || level == null) {
-                return null;
-            }
-            LevelLights lights = lightsOfLevel.get(level);
-            if (lights != null) {
-                for (PlacedSource newSource : lights.placedSources) {
-                    if (newSource.id == source.id && newSource.isParticle == source.isParticle &&
-                        newSource.clipping == null
-                    ) {
-                        return age < MESH_UPDATE_TIME ? newSource : null;
-                    }
+        LevelLights lights = lightsOfLevel.get(Minecraft.getInstance().level);
+        Map<Integer, PlacedSource> movedLights = new HashMap<>();
+        if (lights != null) {
+            for (PlacedSource source : lights.placedSources) {
+                if (!source.isParticle && source.clipping == null) {
+                    movedLights.put(source.id, source);
                 }
             }
-            double strength = source.strength * (1 - (double) age / FADING_TIME);
-            return strength <= 0 ? null : new PlacedSource(
-                source.id, source.isParticle, source.pos, source.luminance, source.clipping, strength
-            );
         }
+        List<PlacedSource> result = new ArrayList<>();
+        for (PlacedSource source : remainingLights) {
+            PlacedSource movedLight = source.isParticle ? null : movedLights.get(source.id);
+            if (movedLight == null) {
+                result.add(source);
+            }
+            else if (ticksSinceTeleportation < MESH_UPDATE_TIME) {
+                result.add(movedLight);
+            }
+        }
+        return result;
     }
     
     private static void onPlayerTeleported(Portal portal) {
-        if (owner == null || !isEnabled || !(portal.getDestWorld() instanceof ClientLevel destination)) {
+        if (owner == null || !isEnabled || !(portal.getDestWorld() instanceof ClientLevel)) {
             return;
         }
         ViewLightsImpl lights = getViewLights(List.of(portal));
         remainingLights.clear();
+        ticksSinceTeleportation = 0;
         if (lights != null) {
-            for (PlacedSource source : lights.sources) {
-                remainingLights.add(new RemainingLight(destination, source));
-            }
+            remainingLights.addAll(lights.sources);
         }
         // the light should immediately be on the other side
         isUpdateRequested = true;
@@ -519,8 +516,7 @@ public class PortalDynamicLights {
     
     private static @Nullable ViewLightsImpl computeViewLights(List<Portal> portals) {
         if (portals.isEmpty()) {
-            List<PlacedSource> sources = remainingLights.stream()
-                .map(RemainingLight::getSource).filter(Objects::nonNull).toList();
+            List<PlacedSource> sources = getRemainingLights();
             return sources.isEmpty() ? null : new ViewLightsImpl(sources, List.of(), true);
         }
         
@@ -550,7 +546,7 @@ public class PortalDynamicLights {
             ) {
                 sources.add(new PlacedSource(
                     source.id, source.isParticle, portal.transformPoint(source.pos),
-                    source.luminance, clipping, source.strength
+                    source.luminance, clipping
                 ));
             }
         }
@@ -641,14 +637,12 @@ public class PortalDynamicLights {
      * A light source as it was when updating.
      *
      * @param clipping If it's not null then it only shines on this side of the plane.
-     * @param strength It's less than 1 for the lights that slowly disappear.
      */
     private record PlacedSource(
-        int id, boolean isParticle, Vec3 pos, int luminance, @Nullable Plane clipping, double strength
+        int id, boolean isParticle, Vec3 pos, int luminance, @Nullable Plane clipping
     ) implements DynamicLightSource {
         private boolean isSimilarTo(PlacedSource other) {
             return id == other.id && isParticle == other.isParticle && luminance == other.luminance &&
-                strength == other.strength &&
                 Math.abs(pos.x - other.pos.x) <= 0.1 &&
                 Math.abs(pos.y - other.pos.y) <= 0.1 &&
                 Math.abs(pos.z - other.pos.z) <= 0.1;
@@ -660,7 +654,7 @@ public class PortalDynamicLights {
         
         private double getLevel(BlockPos blockPos) {
             return luminance <= 0 || isClipped(Vec3.atCenterOf(blockPos), MARGIN) ? 0 :
-                strength * SpatialLookupEntry.lightAtPos(pos.x, pos.y, pos.z, blockPos, luminance);
+                SpatialLookupEntry.lightAtPos(pos.x, pos.y, pos.z, blockPos, luminance);
         }
         
         /** It does not contain the blocks far behind the portal. */

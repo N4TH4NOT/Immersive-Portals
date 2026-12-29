@@ -1,5 +1,8 @@
 package qouteall.imm_ptl.core.render;
 
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.util.LightCoordsUtil;
@@ -71,9 +74,11 @@ public class CrossPortalEntityRenderer {
      * The movement of other entities is displayed later than on the server.
      * After crossing, the entity is still displayed behind the portal that leads back.
      * It lasts until both the displayed position and the one of the last tick are in front of that portal.
+     *
+     * @param isOneWay No portal leads back. Then it lasts until the whole entity is in front of it.
      */
     private record RecentCrossing(
-        @Nullable Portal reversePortal, Vec3 destPos, Vec3 contentDirection, int entityAge
+        @Nullable Portal reversePortal, boolean isOneWay, Vec3 destPos, Vec3 contentDirection, int entityAge
     ) {
         boolean isInFront(Vec3 pos) {
             return pos.subtract(destPos).dot(contentDirection) > 0;
@@ -142,9 +147,11 @@ public class CrossPortalEntityRenderer {
     }
     
     public static void onEntityCrossed(Entity entity, Portal portal) {
-        Portal reversePortal = portal instanceof Mirror ? null : PortalManipulation.findReversePortal(portal);
+        Portal missingPortal = PortalManipulation.createMissingReversePortal(portal);
+        Portal reversePortal = missingPortal != null ? missingPortal :
+            portal instanceof Mirror ? null : PortalManipulation.findReversePortal(portal);
         recentCrossings.put(entity, new RecentCrossing(
-            reversePortal, portal.getDestPos(), portal.getContentDirection(), entity.tickCount
+            reversePortal, missingPortal != null, portal.getDestPos(), portal.getContentDirection(), entity.tickCount
         ));
         updateNearbyPortals(entity);
     }
@@ -216,6 +223,14 @@ public class CrossPortalEntityRenderer {
         }
         // an entity that is created in the other dimension may have another age
         boolean isOutdated = Math.abs(entity.tickCount - recentCrossing.entityAge) > RECENT_CROSSING_TICKS;
+        if (recentCrossing.isOneWay) {
+            AABB box = getModelBox(getRenderedBoundingBox(entity), entity);
+            boolean isPartlyBehind = Arrays.stream(Helper.eightVerticesOf(box))
+                .anyMatch(vertex -> !recentCrossing.isInFront(vertex));
+            if (isPartlyBehind && entity.level() == recentCrossing.reversePortal.level()) {
+                return recentCrossing;
+            }
+        }
         // the end of the interpolation is not reached yet
         boolean isDisplayedAtItsPosition = recentCrossing.isInFront(entity.getEyePosition());
         if (isOutdated || (
@@ -310,7 +325,9 @@ public class CrossPortalEntityRenderer {
         
         ResourceKey<Level> clientDim = client.level.dimension();
         
-        for (Entity entity : List.copyOf(nearbyPortals.keySet())) {
+        Set<Entity> entities = new LinkedHashSet<>(nearbyPortals.keySet());
+        entities.addAll(recentCrossings.keySet());
+        for (Entity entity : entities) {
             if (entity.isRemoved()) {
                 continue;
             }

@@ -1,5 +1,19 @@
 package qouteall.imm_ptl.core.render.lighting;
 
+import java.util.function.ToDoubleFunction;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2DoubleMap;
+import net.minecraft.util.Mth;
+import java.util.List;
+import java.util.Iterator;
+import java.util.HashMap;
+import java.util.ArrayList;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.floats.FloatList;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
@@ -51,7 +65,7 @@ import java.util.Map;
 @Environment(EnvType.CLIENT)
 class PortalSeam {
     /** They are slightly closer to the camera than the same blocks in the meshes of the sections. */
-    private static final float SCALE = 1 - 1 / 4096F;
+    private static final float SCALE = 1 - 1 / 8192F;
     
     /** Farther away the shading is not recognizable. */
     private static final double MAX_DISTANCE = 64;
@@ -61,10 +75,21 @@ class PortalSeam {
     /** These surfaces are inside a block of the destination, so nothing else is in the same place. */
     private final Map<ChunkSectionLayer, Mesh> cuts;
     
-    private PortalSeam(BlockPos origin, Map<ChunkSectionLayer, Mesh> meshes, Map<ChunkSectionLayer, Mesh> cuts) {
+    
+    private final ClientLevel level;
+    private final AABB box;
+    /** The blocks in the meshes */
+    private final LongSet blocks;
+    /** How the quads of the meshes look without looking through the portal. An element is null if it's not visible. */
+    private @Nullable Map<ChunkSectionLayer, List<@Nullable QuadLook>> originalLooks;
+    
+    private PortalSeam(ClientLevel level, BlockPos origin, AABB box, Builder meshes, Builder cuts) {
+        this.level = level;
         this.origin = origin;
-        this.meshes = meshes;
-        this.cuts = cuts;
+        this.box = box;
+        this.meshes = meshes.build();
+        this.cuts = cuts.build();
+        this.blocks = meshes.blocks;
     }
     
     /**
@@ -78,7 +103,9 @@ class PortalSeam {
         AABB box = destination == null ? lightBox :
             lightBox == null ? destination.borderBox : destination.borderBox.minmax(lightBox);
         if (box == null) {
-            return new PortalSeam(origin, Map.of(), Map.of());
+            box = new AABB(origin);
+            Builder nothing = new Builder(new View(level, null, null), origin);
+            return new PortalSeam(level, origin, box, nothing, nothing);
         }
         PortalNeighbors neighbors = PortalNeighbors.create(level, box, destination);
         View view = new View(level, neighbors, lights);
@@ -114,7 +141,7 @@ class PortalSeam {
                 meshes.add(pos, state, model, isAtDestination);
             }
         }
-        return new PortalSeam(origin, meshes.build(), cuts.build());
+        return new PortalSeam(level, origin, box, meshes, cuts);
     }
     
     private static boolean isEnclosed(ClientLevel level, BlockPos pos, BlockState state) {
@@ -129,7 +156,93 @@ class PortalSeam {
         return true;
     }
     
-    void submit(Vec3 cameraPos, SubmitNodeCollector collector) {
+    /** The color and the light of the vertices */
+    private record QuadLook(int[] colors, int[] light) {
+        static QuadLook of(QuadView quad) {
+            int[] colors = new int[4];
+            int[] light = new int[4];
+            for (int i = 0; i < 4; i++) {
+                colors[i] = quad.color(i);
+                light[i] = quad.lightmap(i);
+            }
+            return new QuadLook(colors, light);
+        }
+    }
+    
+    private static FloatList getPositions(QuadView quad) {
+        FloatList result = new FloatArrayList(12);
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 3; j++) {
+                result.add(quad.posByIndex(i, j));
+            }
+        }
+        return result;
+    }
+    
+    private Map<ChunkSectionLayer, List<@Nullable QuadLook>> findOriginalLooks() {
+        PortalNeighbors neighbors = PortalNeighbors.create(level, box, null);
+        Builder builder = new Builder(new View(level, neighbors, null), origin);
+        builder.addsEverything = true;
+        for (long packedPos : blocks) {
+            BlockPos pos = BlockPos.of(packedPos);
+            BlockState state = level.getBlockState(pos);
+            BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
+            if (neighbors != null) {
+                neighbors.beginBlock(pos.getX(), pos.getY(), pos.getZ());
+            }
+            if (neighbors == null || !neighbors.drawCutBlock(state, model, part -> builder.add(pos, state, part, false))) {
+                builder.add(pos, state, model, false);
+            }
+        }
+        Map<ChunkSectionLayer, Mesh> originalMeshes = builder.build();
+        Map<ChunkSectionLayer, List<@Nullable QuadLook>> result = new EnumMap<>(ChunkSectionLayer.class);
+        meshes.forEach((layer, mesh) -> {
+            Map<FloatList, QuadLook> looks = new HashMap<>();
+            Mesh originalMesh = originalMeshes.get(layer);
+            if (originalMesh != null) {
+                originalMesh.forEach(quad -> looks.put(getPositions(quad), QuadLook.of(quad)));
+            }
+            List<@Nullable QuadLook> list = new ArrayList<>();
+            mesh.forEach(quad -> list.add(looks.get(getPositions(quad))));
+            result.put(layer, list);
+        });
+        return result;
+    }
+    
+    /** @param strength how different it looks compared with not looking through the portal */
+    private Map<ChunkSectionLayer, Mesh> getFadedMeshes(float strength) {
+        if (originalLooks == null) {
+            originalLooks = findOriginalLooks();
+        }
+        Map<ChunkSectionLayer, Mesh> result = new EnumMap<>(ChunkSectionLayer.class);
+        meshes.forEach((layer, mesh) -> {
+            MutableMesh fadedMesh = Renderer.get().mutableMesh();
+            Iterator<@Nullable QuadLook> looks = originalLooks.get(layer).iterator();
+            mesh.forEach(quad -> {
+                QuadLook look = looks.next();
+                if (look == null) {
+                    return;
+                }
+                QuadEmitter emitter = fadedMesh.emitter().copyFrom(quad);
+                for (int i = 0; i < 4; i++) {
+                    emitter.color(i, ARGB.srgbLerp(strength, look.colors[i], quad.color(i)));
+                    emitter.lightmap(i, mixLight(strength, look.light[i], quad.lightmap(i)));
+                }
+                emitter.emit();
+            });
+            result.put(layer, fadedMesh.immutableCopy());
+        });
+        return result;
+    }
+    
+    private static int mixLight(float ratio, int a, int b) {
+        int block = Mth.lerpInt(ratio, a & 0xFFFF, b & 0xFFFF);
+        int sky = Mth.lerpInt(ratio, a >>> 16, b >>> 16);
+        return sky << 16 | block;
+    }
+    
+    /** @param strength less than 1 after the player went through the portal */
+    void submit(Vec3 cameraPos, SubmitNodeCollector collector, float strength) {
         if (cameraPos.distanceToSqr(Vec3.atLowerCornerOf(origin)) > MAX_DISTANCE * MAX_DISTANCE) {
             return;
         }
@@ -137,11 +250,13 @@ class PortalSeam {
         OrderedSubmitNodeCollector output = collector.order(-1);
         PoseStack poseStack = new PoseStack();
         poseStack.translate(origin.getX() - cameraPos.x, origin.getY() - cameraPos.y, origin.getZ() - cameraPos.z);
-        submit(cuts, poseStack, output);
+        if (strength == 1) {
+            submit(cuts, poseStack, output);
+        }
         poseStack.setIdentity();
         poseStack.scale(SCALE, SCALE, SCALE);
         poseStack.translate(origin.getX() - cameraPos.x, origin.getY() - cameraPos.y, origin.getZ() - cameraPos.z);
-        submit(meshes, poseStack, output);
+        submit(strength == 1 ? meshes : getFadedMeshes(strength), poseStack, output);
     }
     
     private static void submit(
@@ -179,6 +294,8 @@ class PortalSeam {
         private final View view;
         private final BlockPos origin;
         private final Map<ChunkSectionLayer, MutableMesh> meshes = new EnumMap<>(ChunkSectionLayer.class);
+        private final LongSet blocks = new LongOpenHashSet();
+        private boolean addsEverything = false;
         
         Builder(View view, BlockPos origin) {
             this.view = view;
@@ -198,10 +315,11 @@ class PortalSeam {
                 blockMesh.emitter(), pos.getX() - origin.getX(), pos.getY() - origin.getY(),
                 pos.getZ() - origin.getZ(), view, pos, state, model, state.getSeed(pos)
             );
-            if (!view.usedLight && !(usesNeighbors && view.usedNeighbors)) {
+            if (!view.usedLight && !(usesNeighbors && view.usedNeighbors) && !addsEverything) {
                 // it looks the same without the portal
                 return;
             }
+            blocks.add(pos.asLong());
             boolean isOpaque = ModelBlockRenderer.forceOpaque(client.options.cutoutLeaves().get(), state);
             blockMesh.forEach(quad -> {
                 ChunkSectionLayer layer = isOpaque ? ChunkSectionLayer.SOLID : quad.chunkLayer();
@@ -248,14 +366,33 @@ class PortalSeam {
             this.lights = lights;
         }
         
+        /** The light of the same position is needed for many vertices. It's negative if it comes from the lights. */
+        private final Long2DoubleMap movingLight = new Long2DoubleOpenHashMap();
+        private final Long2ObjectMap<BlockState> blockStates = new Long2ObjectOpenHashMap<>();
+        
         @Override
-        public double addViewLight(BlockPos pos, double dynamicLight) {
-            double viewLight = lights == null ? 0 : lights.getLevel(pos);
-            if (viewLight <= 0 || viewLight < dynamicLight || viewLight == dynamicLight && !lights.isTemporary()) {
-                return dynamicLight;
+        public double getMovingLightLevel(BlockPos pos, ToDoubleFunction<BlockPos> dynamicLight) {
+            long packedPos = pos.asLong();
+            double level;
+            if (movingLight.containsKey(packedPos)) {
+                level = movingLight.get(packedPos);
             }
-            usedLight |= viewLight > getBrightness(LightLayer.BLOCK, pos);
-            return viewLight;
+            else {
+                level = computeMovingLightLevel(pos, dynamicLight);
+                movingLight.put(packedPos, level);
+            }
+            usedLight |= level < 0;
+            return Math.abs(level);
+        }
+        
+        private double computeMovingLightLevel(BlockPos pos, ToDoubleFunction<BlockPos> dynamicLight) {
+            double level = dynamicLight.applyAsDouble(pos);
+            double viewLight = lights == null ? 0 : lights.getLevel(pos);
+            if (viewLight <= 0 || viewLight < level || viewLight == level && !lights.isTemporary()) {
+                return level;
+            }
+            // otherwise the usual light of the block is stronger
+            return viewLight > getBrightness(LightLayer.BLOCK, pos) ? -viewLight : viewLight;
         }
         
         private PortalNeighbors.@Nullable Neighbor getNeighbor(BlockPos pos) {
@@ -283,7 +420,8 @@ class PortalSeam {
         @Override
         public BlockState getBlockState(BlockPos pos) {
             PortalNeighbors.Neighbor neighbor = getNeighbor(pos);
-            return neighbor == null ? level.getBlockState(pos) : neighbor.state();
+            return neighbor == null ?
+                blockStates.computeIfAbsent(pos.asLong(), p -> level.getBlockState(pos)) : neighbor.state();
         }
         
         @Override
