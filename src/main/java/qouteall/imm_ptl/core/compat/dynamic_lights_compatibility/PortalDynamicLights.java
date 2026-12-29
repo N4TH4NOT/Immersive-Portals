@@ -48,8 +48,9 @@ import java.util.stream.Stream;
  * LambDynamicLights assumes that there is only one level.
  * This gives it separate light sources, a separate lookup and a separate scheduler for every level.
  * <p>
- * A light source near a portal also shines on the other side of it.
- * It's added there at the position that is seen through the portal.
+ * A light source near the destination of a portal also shines on the side from which it's seen through the portal.
+ * It's added there at the position where it's seen. Nothing shines in the other direction, because the destination
+ * should not change if there is no portal that leads back.
  */
 @Environment(EnvType.CLIENT)
 public class PortalDynamicLights {
@@ -94,6 +95,8 @@ public class PortalDynamicLights {
     
     // the threads that build sections read it
     private static final Map<ClientLevel, LevelLights> lightsOfLevel = new ConcurrentHashMap<>();
+    
+    private static final Map<ClientLevel, List<Portal>> portalsToLevel = new HashMap<>();
     
     private static @Nullable Owner owner;
     private static @Nullable LevelLights selected;
@@ -191,6 +194,7 @@ public class PortalDynamicLights {
     
     public static void clear() {
         lightsOfLevel.clear();
+        portalsToLevel.clear();
         removedEntities.clear();
     }
     
@@ -238,6 +242,14 @@ public class PortalDynamicLights {
             }
         });
         
+        portalsToLevel.clear();
+        for (ClientLevel level : lightsOfLevel.keySet()) {
+            for (Portal portal : PortalParticles.getPortals(level)) {
+                if (!portal.isRemoved() && portal.getDestWorld() instanceof ClientLevel destination) {
+                    portalsToLevel.computeIfAbsent(destination, l -> new ArrayList<>()).add(portal);
+                }
+            }
+        }
         lightsOfLevel.forEach((level, lights) -> {
             for (PlacedSource source : lights.placedSources) {
                 shineThroughPortals(level, source, null, 1);
@@ -289,33 +301,30 @@ public class PortalDynamicLights {
         if (source.luminance <= 0) {
             return;
         }
-        for (Portal portal : PortalParticles.getPortals(level)) {
-            if (portal.isRemoved() ||
-                portal.getThinBoundingBox().distanceToSqr(source.pos) > MAX_DISTANCE * MAX_DISTANCE
-            ) {
+        for (Portal portal : portalsToLevel.getOrDefault(level, List.of())) {
+            Vec3 visiblePos = portal.inverseTransformPoint(source.pos);
+            if (portal.getThinBoundingBox().distanceToSqr(visiblePos) > MAX_DISTANCE * MAX_DISTANCE) {
                 continue;
             }
-            if (lastPortal != null && portal.transformPoint(source.pos).distanceToSqr(
-                lastPortal.inverseTransformPoint(source.pos)
-            ) < 0.01) {
+            if (lastPortal != null && visiblePos.distanceToSqr(lastPortal.transformPoint(source.pos)) < 0.01) {
                 // it leads back
                 continue;
             }
-            ClientLevel destination = (ClientLevel) portal.getDestWorld();
-            LevelLights lights = lightsOfLevel.get(destination);
+            ClientLevel visibleLevel = (ClientLevel) portal.level();
+            LevelLights lights = lightsOfLevel.get(visibleLevel);
             if (lights == null) {
                 continue;
             }
             PlacedSource result = new PlacedSource(
-                source.id, source.isParticle, portal.transformPoint(source.pos), source.luminance,
-                portal.getInnerClipping()
+                source.id, source.isParticle, visiblePos, source.luminance,
+                new Plane(portal.getOriginPos(), portal.getNormal())
             );
             lights.nextSourcesFromPortals.put(new Key(
                 source.isParticle ? -source.id - 1 : source.id, portal.getUUID(),
                 lastPortal == null ? null : lastPortal.getUUID()
             ), result);
             if (layer < MAX_PORTAL_LAYER) {
-                shineThroughPortals(destination, result, portal, layer + 1);
+                shineThroughPortals(visibleLevel, result, portal, layer + 1);
             }
         }
     }
