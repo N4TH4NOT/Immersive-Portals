@@ -93,6 +93,8 @@ public class PortalLighting {
         
         PortalShape shape;
         UnilateralPortalState portalState;
+        /** The portal goes through blocks and not between them. */
+        boolean isCuttingBlocks;
         /** Contains the blocks near the portal */
         AABB borderBox;
         private AABB destBox;
@@ -114,39 +116,68 @@ public class PortalLighting {
         
         /** Finds what is on the other side instead of the blocks right behind the portal. */
         void forEachNeighbor(AABB limit, BiConsumer<BlockPos, PortalNeighbors.Neighbor> consumer) {
-            ClientLevel destLevel = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
-            if (destLevel == null) {
-                return;
-            }
             AABB box = borderBox.intersect(limit);
             for (BlockPos pos : BlockPos.betweenClosed(
                 BlockPos.containing(box.getMinPosition()), BlockPos.containing(box.getMaxPosition())
             )) {
                 Vec3 center = Vec3.atCenterOf(pos);
                 Vec3 localPos = portalState.transformGlobalToLocal(center);
-                if (localPos.z() >= 0 || localPos.z() <= -PortalNeighbors.RANGE ||
+                if (localPos.z() >= (isCuttingBlocks ? -PortalNeighbors.HALF_BLOCK : 0) || localPos.z() <= -PortalNeighbors.RANGE ||
                     Math.abs(localPos.x()) > portalState.width() / 2 + 1 ||
                     Math.abs(localPos.y()) > portalState.height() / 2 + 1
                 ) {
                     continue;
                 }
-                BlockPos destPos = BlockPos.containing(portal.transformPoint(center));
-                if (destLevel.hasChunkAt(destPos)) {
-                    consumer.accept(pos, new PortalNeighbors.Neighbor(
-                        destLevel.getBlockState(destPos),
-                        destLevel.getBrightness(LightLayer.SKY, destPos),
-                        destLevel.getBrightness(LightLayer.BLOCK, destPos)
-                    ));
+                addNeighbor(pos, center, consumer);
+            }
+        }
+        
+        /**
+         * The portal can go through the middle of blocks. When someone looks out of this portal from the other side,
+         * then the half block on the other side is in front of the half block on this side.
+         * So the positions are moved by one block. The block itself also has the neighbor in front of it,
+         * because the shading of a surface inside a block is a mixture of both.
+         */
+        void forEachNeighborOfCut(AABB limit, BiConsumer<BlockPos, PortalNeighbors.Neighbor> consumer) {
+            if (!isCuttingBlocks) {
+                return;
+            }
+            Vec3 normal = portalState.getNormal();
+            AABB box = borderBox.intersect(limit);
+            for (BlockPos pos : BlockPos.betweenClosed(
+                BlockPos.containing(box.getMinPosition()), BlockPos.containing(box.getMaxPosition())
+            )) {
+                Vec3 center = Vec3.atCenterOf(pos);
+                Vec3 localPos = portalState.transformGlobalToLocal(center);
+                if (localPos.z() < PortalNeighbors.HALF_BLOCK &&
+                    Math.abs(localPos.x()) < portalState.width() / 2 + 1 &&
+                    Math.abs(localPos.y()) < portalState.height() / 2 + 1
+                ) {
+                    boolean isCut = localPos.z() > -PortalNeighbors.HALF_BLOCK;
+                    addNeighbor(pos, isCut ? center : center.add(normal), consumer);
                 }
+            }
+        }
+        
+        private void addNeighbor(BlockPos pos, Vec3 point, BiConsumer<BlockPos, PortalNeighbors.Neighbor> consumer) {
+            ClientLevel destLevel = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
+            BlockPos destPos = BlockPos.containing(portal.transformPoint(point));
+            if (destLevel != null && destLevel.hasChunkAt(destPos)) {
+                consumer.accept(pos, new PortalNeighbors.Neighbor(
+                    destLevel.getBlockState(destPos),
+                    destLevel.getBrightness(LightLayer.SKY, destPos),
+                    destLevel.getBrightness(LightLayer.BLOCK, destPos)
+                ));
             }
         }
         
         private int computeNeighborsHash() {
             int[] hash = {1};
-            forEachNeighbor(borderBox, (pos, neighbor) -> hash[0] =
+            BiConsumer<BlockPos, PortalNeighbors.Neighbor> consumer = (pos, neighbor) -> hash[0] =
                 31 * hash[0] + (System.identityHashCode(neighbor.state()) * 31 + neighbor.skyLight()) * 31 +
-                    neighbor.blockLight()
-            );
+                    neighbor.blockLight();
+            forEachNeighbor(borderBox, consumer);
+            forEachNeighborOfCut(borderBox, consumer);
             return hash[0];
         }
     }
@@ -293,6 +324,7 @@ public class PortalLighting {
             Portal portal = area.portal;
             area.shape = portal.getPortalShape();
             area.portalState = portal.getThisSideState();
+            area.isCuttingBlocks = PortalNeighbors.isCuttingBlocks(area.portalState);
             area.borderBox = portal.getThinBoundingBox().inflate(PortalNeighbors.RANGE);
             area.destBox = Helper.transformBox(area.borderBox, portal::transformPoint);
         }
@@ -366,7 +398,21 @@ public class PortalLighting {
         )) {
             Vec3 center = Vec3.atCenterOf(pos);
             Vec3 localPos = area.portalState.transformGlobalToLocal(center);
-            if (localPos.z() <= 0 || localPos.z() > 1 || !area.isInShape(localPos) || !area.level.hasChunkAt(pos)) {
+            if (localPos.z() <= -PortalNeighbors.HALF_BLOCK || localPos.z() > 1 ||
+                !area.isInShape(localPos) || !area.level.hasChunkAt(pos)
+            ) {
+                continue;
+            }
+            if (localPos.z() < PortalNeighbors.HALF_BLOCK) {
+                // The portal cuts through the block. The other half of the same block is on the other side.
+                BlockPos samePos = BlockPos.containing(area.portal.transformPoint(center));
+                int dampening = area.level.getBlockState(pos).getLightDampening();
+                if (dampening < MAX_LIGHT && destLevel.hasChunkAt(samePos)) {
+                    spreadTo(area, result, LightLayer.SKY, pos,
+                        getSourceLight(area, destLevel, LightLayer.SKY, samePos) - dampening, skyQueue);
+                    spreadTo(area, result, LightLayer.BLOCK, pos,
+                        getSourceLight(area, destLevel, LightLayer.BLOCK, samePos) - dampening, blockQueue);
+                }
                 continue;
             }
             BlockPos sourcePos = BlockPos.containing(area.portal.transformPoint(center.subtract(normal)));
@@ -431,7 +477,7 @@ public class PortalLighting {
     
     private static boolean isBehindPortal(Area area, BlockPos pos) {
         Vec3 localPos = area.portalState.transformGlobalToLocal(Vec3.atCenterOf(pos));
-        return localPos.z() < 0 && localPos.z() > -1.5 && area.isInShape(localPos);
+        return localPos.z() < -PortalNeighbors.HALF_BLOCK && localPos.z() > -1.5 && area.isInShape(localPos);
     }
     
     private static void setLight(Area area, Long2ObjectMap<byte[]> light) {
