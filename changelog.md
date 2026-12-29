@@ -1,12 +1,9 @@
 [Version française](changelog.fr.md)
 
-This version makes portals harder to notice, above all when players see each other or themselves in third person.
+This version fixes portals that go through the middle of blocks, like the ones of the command `/portal make_portal` and many of the ones of the wand.
 
-- **Players:** the whole body stays visible in every frame while going through a portal.
-- **Items:** thrown items keep their rotation and stay visible.
-- **Particles:** they go through portals, are drawn on both sides and no longer collide with the wall behind a portal. This includes the particles of other mods, such as Footprint Particle.
-- **Light:** it shines through portals that work in both directions. The option `enableLightThroughPortals` turns it off. It only changes what is displayed, not where monsters spawn.
-- **LambDynamicLights 4.14.1 is supported:** the light of players, items and entities shines through portals and stays on when they go to another dimension.
-- **Interaction:** blocks can be used through a portal that has a wall directly behind it. Before, the hidden wall was used instead.
+- **Light:** it no longer changes suddenly at the portal when both sides are lit differently. A block that a portal cuts in half has the same light on both sides.
+- **Cut blocks:** when both halves don't fit together, for example stone on one side and air on the other side, the surface of the cut is now drawn. Before, players could see through the block, but it was still the one that was targeted and broken.
+- **Interaction:** the targeted block is always the visible one, also directly at the edge of the portal.
 
 This version is experimental. See [the notes of the port](docs/port-26.4.1.md) for the known limitations and [the guide](docs/non-euclidean-structures.md) for structures with impossible geometry.
