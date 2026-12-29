@@ -28,7 +28,8 @@ If the destination is inside the saved box and in the same dimension, it moves w
 ## Make the portals unnoticeable
 
 - **Do not rotate the view.** Prefer portals that only move the player. The game shades the sides of blocks differently for north, east, up and so on, so the brightness of a wall changes in a rotated portal. Build the hidden part in the direction in which it is seen.
-- **Let the portal work in both directions.** Light and particles go through such a portal, so both sides may be lit differently. A portal can also be exactly on a wall.
+- **Keep the same render distance in portals.** Below 50 frames per second on average, or if there is little memory left, the mod shows less terrain through portals, so the horizon may change. To avoid it, disable the option `enableClientPerformanceAdjustment` in the configuration of the mod.
+- **Choose the direction of the portal.** With a portal that only works in one direction, light comes from the destination to the side from which players look through the portal. The destination stays as it is: it doesn't receive light and nothing there tells that there is a portal. With a portal that works in both directions, light and particles go through in both directions. A portal can also be exactly on a wall.
 - **Use the same blocks at both ends.** A portal that is created by a command goes through the middle of blocks. Then each block that it cuts consists of two halves, one from each side. They are two real blocks: when a player breaks the first one, the other half remains. To avoid that, put the portal exactly between two blocks.
 - **Use dimensions with the same kind of light.** The Nether and the End display the same light level with other colors.
 - **Use the same floor on both sides**, because the sound of footsteps depends on it.

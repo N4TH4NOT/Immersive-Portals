@@ -28,7 +28,8 @@ Si la destination est dans la boîte enregistrée et dans la même dimension, el
 ## Rendre les portails indiscernables
 
 - **Ne faites pas pivoter la vue.** Préférez les portails qui ne font que déplacer. Le jeu ombre différemment les faces nord, est, supérieure, etc. des blocs : la luminosité d'un mur change donc dans un portail pivoté. Construisez la partie cachée dans le sens où elle est vue.
-- **Faites fonctionner le portail dans les deux sens.** La lumière et les particules traversent un tel portail : les deux côtés peuvent donc être éclairés différemment. Un portail peut aussi être exactement sur un mur.
+- **Gardez la même distance d'affichage dans les portails.** Sous 50 images par seconde en moyenne, ou s'il reste peu de mémoire, le mod affiche moins de terrain à travers les portails, et l'horizon peut alors changer. Pour l'éviter, désactivez l'option `enableClientPerformanceAdjustment` dans la configuration du mod.
+- **Choisissez le sens du portail.** Avec un portail à sens unique, la lumière vient de la destination vers le côté d'où l'on voit à travers le portail. La destination reste telle quelle : elle ne reçoit pas de lumière et rien n'y révèle le portail. Avec un portail qui fonctionne dans les deux sens, la lumière et les particules traversent dans les deux sens. Un portail peut aussi être exactement sur un mur.
 - **Placez les mêmes blocs aux deux extrémités.** Un portail créé par une commande passe au milieu des blocs. Chaque bloc coupé est alors formé de deux moitiés, une de chaque côté. Ce sont deux vrais blocs : quand un joueur casse le premier, l'autre moitié reste. Pour l'éviter, placez le portail exactement entre deux blocs.
 - **Utilisez des dimensions au même type d'éclairage.** Le Nether et l'End affichent un même niveau de lumière avec d'autres couleurs.
 - **Utilisez le même sol des deux côtés**, car le son des pas en dépend.

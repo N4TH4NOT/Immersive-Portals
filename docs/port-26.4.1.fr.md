@@ -68,9 +68,10 @@ La version amont interrompt certains mouvements, animations et sons lors du pass
 - Le contour lumineux des entités n'est pas rendu à l'intérieur des portails (comme dans la version amont).
 - Tout près d'un portail, en regardant le long de celui-ci, une partie du contour du bloc visé derrière le portail peut manquer.
 - La lumière qui traverse un portail est seulement affichée. Les règles du jeu, comme l'apparition des monstres, utilisent le vrai niveau de lumière.
-- La lumière et les particules ne traversent ni les miroirs ni les portails globaux. La lumière a besoin d'un portail qui fonctionne dans les deux sens.
-- Un bloc coupé par un portail n'est refermé que si le portail fonctionne dans les deux sens et suit la grille des blocs. Les formes irrégulières, comme les escaliers et les barrières, restent ouvertes à la coupe.
-- Un bloc posé contre une face située exactement sur le portail arrive derrière le portail, où il n'est pas visible.
+- La lumière et les particules ne traversent ni les miroirs ni les portails globaux. La lumière va seulement de la destination vers le côté d'où l'on voit à travers le portail.
+- Un bloc coupé par un portail n'est refermé que si le portail suit la grille des blocs. Les formes irrégulières, comme les escaliers et les barrières, restent ouvertes à la coupe.
+- À la destination d'un portail à sens unique, l'ombrage le long du portail n'est pas corrigé pour les fluides et les blocs translucides, comme l'eau et le verre teinté.
+- Un objet qui n'est pas un bloc, un porte-armure ou un coussin, par exemple un cadre, arrive derrière le portail s'il est posé contre une face qui touche le portail.
 - Les sources de lumière que d'autres mods définissent avec l'API de LambDynamicLights n'éclairent pas à travers les portails. L'option de ce mod qui ne reconstruit que les tronçons visibles n'a aucun effet, car les tronçons situés derrière les portails manqueraient.
 - Les sons traversent au plus 3 portails, situés à 64 blocs au maximum.
 - Une section de tronçon qui entre pour la première fois dans une vue peut manquer un court instant, le temps d'être compilée. Le jeu fait de même sans portail.
@@ -96,7 +97,7 @@ Options de `runClientGameTest` :
 - `-PallowSoftwareVulkan` autorise les pilotes Vulkan qui s'exécutent sur le processeur.
 - `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods. `-Penable_sound_mods=true` installe Presence Footsteps et Sound Physics Remastered. `-Penable_effect_mods=true` installe LambDynamicLights et Footprint Particle.
 
-`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. `SmoothnessTest` traverse plusieurs fois des portails en courant et compare quatre images par tick avec le même parcours sans portail : la personne qui joue dans toutes les vues, un autre joueur, un objet jeté, des particules et des lumières mobiles. Des murs pleins se trouvent juste derrière ces portails. `CaveTest` relie deux grottes irrégulières : il compare le bloc visé à celui qui est visible, et la lumière des deux côtés du portail. `ParticleTest` contrôle les particules du jeu et d'autres mods. `StructureTest` visite des maisons générées avec le terrain.
+`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. `SmoothnessTest` traverse plusieurs fois des portails en courant et compare quatre images par tick avec le même parcours sans portail : la personne qui joue dans toutes les vues, un autre joueur, un objet jeté, des particules et des lumières mobiles. Des murs pleins se trouvent juste derrière ces portails. `CaveTest` relie deux grottes irrégulières : il compare le bloc visé à celui qui est visible, et la lumière des deux côtés du portail. Il vérifie aussi que la destination d'un portail à sens unique reste identique vue de l'extérieur, et que l'on peut utiliser un bloc qui touche le portail. `ParticleTest` contrôle les particules du jeu et d'autres mods. `StructureTest` visite des maisons générées avec le terrain.
 
 Le titre de la fenêtre indique le test et la scène.
 
