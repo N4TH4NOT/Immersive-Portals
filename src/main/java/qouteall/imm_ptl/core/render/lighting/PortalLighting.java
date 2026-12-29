@@ -45,6 +45,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
 
 /**
@@ -250,6 +253,7 @@ public class PortalLighting {
         areas.clear();
         areasOfLevel.clear();
         litSeams.clear();
+        nextLitSeams.clear();
         exit = null;
     }
     
@@ -313,9 +317,11 @@ public class PortalLighting {
     }
     
     private static void onChanged(ClientLevel level, AABB box) {
-        for (LitSeam litSeam : litSeams.values()) {
-            if (litSeam.level == level && litSeam.lightBox != null && litSeam.lightBox.intersects(box)) {
-                litSeam.isOutdated = true;
+        for (Map<List<Portal>, LitSeam> map : List.of(litSeams, nextLitSeams)) {
+            for (LitSeam litSeam : map.values()) {
+                if (litSeam.level == level && litSeam.lightBox != null && litSeam.lightBox.intersects(box)) {
+                    litSeam.isOutdated = true;
+                }
             }
         }
         for (Area area : areas.values()) {
@@ -333,6 +339,7 @@ public class PortalLighting {
     private static void tick() {
         long time = StableClientTimer.getStableTickTime();
         litSeams.values().removeIf(litSeam -> Math.abs(time - litSeam.lastUsedTime) > 20);
+        nextLitSeams.keySet().retainAll(litSeams.keySet());
         if (client.level == null || areas.isEmpty()) {
             return;
         }
@@ -435,6 +442,7 @@ public class PortalLighting {
             }
         }
         litSeams.clear();
+        nextLitSeams.clear();
     }
     
     /** The blocks that moving lights shine on only in one view */
@@ -444,20 +452,23 @@ public class PortalLighting {
         private final int areaUpdateCount;
         private final ViewLights lights;
         private final @Nullable AABB lightBox;
-        private final PortalSeam seam;
+        private final CompletableFuture<PortalSeam> seam;
         private boolean isOutdated = false;
         private long lastUsedTime;
         
-        private LitSeam(ClientLevel level, @Nullable Area area, ViewLights lights, BlockPos origin) {
+        /** @param executor where the shading of the blocks is computed */
+        private LitSeam(
+            ClientLevel level, @Nullable Area area, ViewLights lights, BlockPos origin, boolean canFade, Executor executor
+        ) {
             this.level = level;
             this.area = area;
             this.areaUpdateCount = area == null ? 0 : area.updateCount;
             this.lights = lights;
             // the smooth lighting depends on the neighbors
             this.lightBox = lights.getBox() == null ? null : lights.getBox().inflate(1);
-            this.seam = PortalSeam.create(
-                level, origin, area != null && area.isOneWay ? Area.createReversed(area.portal) : null, lights
-            );
+            this.seam = CompletableFuture.supplyAsync(PortalSeam.prepare(
+                level, origin, area != null && area.isOneWay ? Area.createReversed(area.portal) : null, lights, canFade
+            ), executor);
         }
         
         /** The blocks or the portal changed. */
@@ -501,6 +512,13 @@ public class PortalLighting {
         Area area = areas.get(portal);
         if (isOneWayPortal(portal)) {
             exit = new Exit(client.level, area, getTime());
+            // the same blocks are now seen without the portal
+            litSeams.remove(List.of());
+            nextLitSeams.remove(List.of());
+            LitSeam litSeam = litSeams.get(List.of(portal));
+            if (litSeam != null) {
+                litSeams.put(List.of(), litSeam);
+            }
         }
         else if (getExitStrength() > 0) {
             exit = new Exit(client.level, null, exit.startTime);
@@ -523,9 +541,47 @@ public class PortalLighting {
     /** The key is what {@link PortalRendering#getViewPath} returns. */
     private static final Map<List<Portal>, LitSeam> litSeams = new HashMap<>();
     
-    /** When a light is moving then the game should not spend all of its time on it. */
-    private static final int LIT_SEAM_PAUSE_RATIO = 8;
-    private static long nextLitSeamTime = 0;
+    /** They replace the ones in the other map when they are finished. */
+    private static final Map<List<Portal>, LitSeam> nextLitSeams = new HashMap<>();
+    
+    private static final Executor LIT_SEAM_EXECUTOR = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Portal light");
+        thread.setDaemon(true);
+        return thread;
+    });
+    
+    /**
+     * A light that moves slightly should not interrupt the rendering, so the shading is then computed in another
+     * thread. Until it's finished, the light is displayed where it was.
+     */
+    private static LitSeam getLitSeam(List<Portal> path, @Nullable Area area, ViewLights lights, Vec3 cameraPos) {
+        LitSeam litSeam = litSeams.get(path);
+        LitSeam next = nextLitSeams.get(path);
+        if (next != null && next.seam.isDone()) {
+            nextLitSeams.remove(path);
+            litSeam = next.seam.isCompletedExceptionally() ? null : next;
+            next = null;
+        }
+        boolean isUsable = litSeam != null && !litSeam.isWrong(client.level, area);
+        if (!isUsable || next == null && !litSeam.canBeUsed(client.level, area, lights)) {
+            BlockPos origin = BlockPos.containing(area == null ? cameraPos : area.portal.getDestPos());
+            // the player can go through the portal at any time. Then it fades
+            boolean canFade = path.size() <= 1;
+            LitSeam newLitSeam = new LitSeam(
+                client.level, area, lights, origin, canFade, isUsable ? LIT_SEAM_EXECUTOR : Runnable::run
+            );
+            if (isUsable) {
+                nextLitSeams.put(path, newLitSeam);
+            }
+            else {
+                nextLitSeams.remove(path);
+                litSeam = newLitSeam;
+            }
+        }
+        litSeams.put(path, litSeam);
+        litSeam.lastUsedTime = StableClientTimer.getStableTickTime();
+        return litSeam;
+    }
     
     /** Called when rendering a view. Draws the blocks that look different than in the other views. */
     public static void submitSeam(Vec3 cameraPos, SubmitNodeCollector collector) {
@@ -553,19 +609,7 @@ public class PortalLighting {
             }
             return;
         }
-        LitSeam litSeam = litSeams.get(path);
-        if (litSeam == null || !litSeam.canBeUsed(client.level, area, lights) &&
-            (litSeam.isWrong(client.level, area) || System.nanoTime() > nextLitSeamTime)
-        ) {
-            long startTime = System.nanoTime();
-            BlockPos origin = BlockPos.containing(area == null ? cameraPos : area.portal.getDestPos());
-            litSeam = new LitSeam(client.level, area, lights, origin);
-            litSeams.put(path, litSeam);
-            long endTime = System.nanoTime();
-            nextLitSeamTime = endTime + (endTime - startTime) * LIT_SEAM_PAUSE_RATIO;
-        }
-        litSeam.lastUsedTime = StableClientTimer.getStableTickTime();
-        litSeam.seam.submit(cameraPos, collector, strength);
+        getLitSeam(path, area, lights, cameraPos).seam.join().submit(cameraPos, collector, strength);
     }
     
     private static void markBorderDirty(Area area) {

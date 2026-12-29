@@ -31,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
@@ -387,6 +388,12 @@ public class SmoothnessTest implements FabricClientGameTest {
             });
             // the walls keep the shading of the last rotated portal for some time
             helper.context.runOnClient(client -> ViewShading.reset());
+            if (isDark) {
+                helper.movePlayer(Level.OVERWORLD, x + start.x, start.y, start.z, yaw, 10);
+                helper.context.waitFor(client ->
+                    client.level.getBrightness(LightLayer.SKY, client.player.blockPosition().above()) == 0
+                );
+            }
             List<Frame> expected = recordRegularly(x, camera, start, yaw, ticks, movement);
             // the player should not go back through the portal
             helper.movePlayer(Level.OVERWORLD, x + start.x, start.y, start.z, yaw, 10);
@@ -631,17 +638,27 @@ public class SmoothnessTest implements FabricClientGameTest {
                 getDifferenceWithoutSmallShifts(expected.get(i), actual.get(i)) :
                 SeamlessnessTest.getDifference(getPixels(expected.get(i)), getPixels(actual.get(i)));
         }
+        // the moving light in the view of a portal is sometimes brighter by one step than the light of the sections
+        double limit = name.contains("torch") ? 0.002 : 0.001;
+        // the sections that a moving light changes are built in other threads, sometimes one or two frames later.
+        // the legs of other players sometimes differ by a few pixels in one frame.
+        int maxToleratedFrames = name.contains("torch") ? 2 : name.contains("other_player") ? 1 : 0;
+        double toleratedDifference = name.contains("torch") ? 0.02 : 0.01;
         for (int i = firstFrame; i < expected.size(); i++) {
             double difference = differences[i];
-            // the sections that a moving light changes are built in other threads, sometimes one frame later.
-            // the legs of other players sometimes differ by a few pixels in one frame.
-            boolean isTolerated = (name.contains("torch") || name.contains("other_player")) && difference < 0.01 &&
-                (i == 0 || differences[i - 1] <= 0.001) && (i == differences.length - 1 || differences[i + 1] <= 0.001);
-            if (isTolerated && difference > 0.001) {
+            int start = i;
+            while (start >= 0 && differences[start] > limit) {
+                start--;
+            }
+            int end = i;
+            while (end < differences.length && differences[end] > limit) {
+                end++;
+            }
+            if (difference > limit && difference < toleratedDifference && end - start - 1 <= maxToleratedFrames) {
                 LOGGER.info("{}: tolerated {} % in frame {}", name, difference * 100, i);
                 difference = 0;
             }
-            if (difference > 0.001) {
+            if (difference > limit) {
                 number++;
                 if (number <= 400) {
                     differentFrames.append(" %s.%s(z=%.3f/%.3f):%.2f%%".formatted(

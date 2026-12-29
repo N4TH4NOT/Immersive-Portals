@@ -370,7 +370,8 @@ public class CaveTest implements FabricClientGameTest {
         for (int i = 0; i < views.length; i++) {
             double difference = getDifference(expected.get(i), actual.get(i));
             LOGGER.info("rotated_tunnel{}: picture {} differs in {} %", suffix, i, difference * 100);
-            if (difference > 0.001) {
+            // the squares are divided into two triangles, in the other diagonal if they are rotated
+            if (difference > (isOneWay ? 0.005 : 0.001)) {
                 errors.add("rotated_tunnel%s: picture %s differs in %.2f %%".formatted(suffix, i, difference * 100));
             }
         }
@@ -455,7 +456,8 @@ public class CaveTest implements FabricClientGameTest {
             for (int i = 0; i < views.length; i++) {
                 double difference = getDifference(expected.get(i), actual.get(i));
                 LOGGER.info("dynamic light through {} portals, view {}: {} % different", portalCount, i, difference * 100);
-                if (difference > 0.002) {
+                // the item is not always at the same height
+                if (difference > 0.004) {
                     errors.add("The light of the torch looks different through %s portals: %s".formatted(portalCount, difference));
                 }
             }
