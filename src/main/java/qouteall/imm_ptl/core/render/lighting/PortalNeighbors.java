@@ -40,7 +40,7 @@ public class PortalNeighbors {
     static final double HALF_BLOCK = 0.49;
     
     /** The surface of the cut should not be removed by the clipping of the portal. */
-    private static final double CUT_OFFSET = 0.002;
+    static final double CUT_OFFSET = 0.002;
     
     public record Neighbor(BlockState state, int skyLight, int blockLight) {}
     
@@ -102,18 +102,32 @@ public class PortalNeighbors {
             if (!area.isActive() || !area.borderBox.intersects(box)) {
                 continue;
             }
-            Long2ObjectMap<Neighbor> neighbors = new Long2ObjectOpenHashMap<>();
-            area.forEachNeighbor(box, (pos, neighbor) -> neighbors.put(pos.asLong(), neighbor));
-            if (!neighbors.isEmpty()) {
-                Long2ObjectMap<Neighbor> neighborsOfCut = new Long2ObjectOpenHashMap<>();
-                area.forEachNeighborOfCut(box, (pos, neighbor) -> neighborsOfCut.put(pos.asLong(), neighbor));
+            Side side = createSide(area, box);
+            if (side != null) {
                 if (sides == null) {
                     sides = new ArrayList<>();
                 }
-                sides.add(new Side(area.shape, area.portalState, area.isCuttingBlocks, neighbors, neighborsOfCut));
+                sides.add(side);
             }
         }
         return sides == null ? null : new PortalNeighbors(sides);
+    }
+    
+    /** @return null if there is nothing on the other side */
+    static @Nullable PortalNeighbors create(PortalLighting.Area area) {
+        Side side = createSide(area, area.borderBox);
+        return side == null ? null : new PortalNeighbors(List.of(side));
+    }
+    
+    private static @Nullable Side createSide(PortalLighting.Area area, AABB box) {
+        Long2ObjectMap<Neighbor> neighbors = new Long2ObjectOpenHashMap<>();
+        area.forEachNeighbor(box, (pos, neighbor) -> neighbors.put(pos.asLong(), neighbor));
+        if (neighbors.isEmpty()) {
+            return null;
+        }
+        Long2ObjectMap<Neighbor> neighborsOfCut = new Long2ObjectOpenHashMap<>();
+        area.forEachNeighborOfCut(box, (pos, neighbor) -> neighborsOfCut.put(pos.asLong(), neighbor));
+        return new Side(area.shape, area.portalState, area.isCuttingBlocks, neighbors, neighborsOfCut);
     }
     
     /** The following calls are for the neighbors of that block. */
@@ -127,6 +141,38 @@ public class PortalNeighbors {
                 activeSides.add(side);
             }
         }
+    }
+    
+    /** @return whether the current block is in front of a portal */
+    boolean isBlockActive() {
+        return !activeSides.isEmpty();
+    }
+    
+    /**
+     * Same as {@link #drawCutBlock}, but without the parts that are not visible when looking through a portal.
+     */
+    boolean drawFrontOfCutBlock(
+        BlockState state, BlockStateModel model, PartRenderer renderer, PartRenderer cutRenderer
+    ) {
+        Side front = getCuttingSide(null);
+        if (front == null) {
+            return false;
+        }
+        Vec3 normal = front.portalState.getNormal();
+        Direction direction = Direction.getApproximateNearest(normal.x, normal.y, normal.z);
+        double distance = front.portalState.transformGlobalToLocal(currentBlock).z();
+        activeSides.add(front);
+        renderer.draw(new CutBlockModel.Half(model, direction, getPlanePos(direction, distance)));
+        activeSides.clear();
+        if (isUniformAlong(state, direction.getAxis())) {
+            drawCut(front, direction, distance, model, cutRenderer);
+        }
+        return true;
+    }
+    
+    /** @return the position of the plane inside the block */
+    static float getPlanePos(Direction direction, double distance) {
+        return (float) (0.5 - distance * direction.getAxisDirection().getStep());
     }
     
     /**
@@ -146,7 +192,7 @@ public class PortalNeighbors {
         Vec3 normal = front.portalState.getNormal();
         Direction direction = Direction.getApproximateNearest(normal.x, normal.y, normal.z);
         double distance = front.portalState.transformGlobalToLocal(currentBlock).z();
-        float planePos = (float) (0.5 - distance * direction.getAxisDirection().getStep());
+        float planePos = getPlanePos(direction, distance);
         
         activeSides.add(front);
         renderer.draw(new CutBlockModel.Half(model, direction, planePos));
@@ -199,7 +245,7 @@ public class PortalNeighbors {
     }
     
     /** The surface of the cut looks like the side of the block. */
-    private static boolean isUniformAlong(BlockState state, Direction.Axis axis) {
+    static boolean isUniformAlong(BlockState state, Direction.Axis axis) {
         VoxelShape shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         return !shape.isEmpty() && shape.toAabbs().stream()
             .allMatch(box -> box.min(axis) < 0.001 && box.max(axis) > 0.999);
@@ -224,7 +270,11 @@ public class PortalNeighbors {
     
     private boolean isPortalBetween(Side side, Vec3 neighborBlock) {
         Vec3 localPos = side.portalState.transformGlobalToLocal(currentBlock);
-        if (!side.isCuttingBlocks || localPos.z() >= HALF_BLOCK) {
+        if (!side.isCuttingBlocks) {
+            // see PortalLighting.Area#forEachNeighbor
+            return true;
+        }
+        if (localPos.z() >= HALF_BLOCK) {
             return side.shape.raytracePortalShape(side.portalState, currentBlock, neighborBlock, 0.001) != null;
         }
         // the portal cuts through the current block, so everything behind it is on the other side

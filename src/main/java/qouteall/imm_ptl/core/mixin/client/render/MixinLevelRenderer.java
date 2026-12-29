@@ -24,6 +24,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LevelTargetBundle;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import qouteall.imm_ptl.core.render.lighting.PortalLighting;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.WorldBorderRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -52,6 +53,11 @@ import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import qouteall.imm_ptl.core.render.lighting.VisibleCut;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.BlockStateModelSet;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -107,6 +113,13 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
     
     @Shadow
     private boolean currentFrameRendersEntityOutline;
+    
+    /** The shader of the lines contains the factor 255 / 256. */
+    @Unique
+    private static final float IP_OUTLINE_SCALE = 256 / 255F * (1 - 1 / 1024F);
+    
+    @Unique
+    private static final float IP_CRACKS_SCALE = 1 - 1 / 2048F;
     
     @Shadow
     protected abstract void scheduleTranslucentSectionResort(Vec3 cameraPos);
@@ -283,6 +296,66 @@ public abstract class MixinLevelRenderer implements IEWorldRenderer {
             && !WorldRenderInfo.getTopRenderInfo().doRenderSky
             // skip sky rendering (except for iris)
             && !IrisInterface.invoker.isShaders();
+    }
+    
+    /**
+     * The shader moves the lines towards the camera, so that they are in front of the block.
+     * If the block touches the portal then they would be in front of the portal and would be clipped.
+     */
+    @WrapMethod(method = "submitBlockOutline")
+    private void wrapSubmitBlockOutline(
+        PoseStack poseStack, SubmitNodeCollector output, LevelRenderState levelRenderState, Operation<Void> original
+    ) {
+        ip_submitScaled(
+            IP_OUTLINE_SCALE, poseStack, () -> original.call(poseStack, output, levelRenderState)
+        );
+    }
+    
+    /** The cracks should be in front of the blocks that are drawn over the terrain, see {@link PortalLighting#submitSeam}. */
+    @WrapMethod(method = "submitBlockDestroyAnimation")
+    private void wrapSubmitBlockDestroyAnimation(
+        PoseStack poseStack, SubmitNodeCollector output, LevelRenderState levelRenderState, Operation<Void> original
+    ) {
+        ip_submitScaled(
+            IP_CRACKS_SCALE, poseStack, () -> original.call(poseStack, output, levelRenderState)
+        );
+    }
+    
+    @WrapOperation(
+        method = "submitBlockDestroyAnimation",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/block/BlockStateModelSet;get(Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/client/renderer/block/dispatch/BlockStateModel;"
+        )
+    )
+    private BlockStateModel wrapGetBreakingModel(
+        BlockStateModelSet instance, BlockState state, Operation<BlockStateModel> original, @Local BlockPos pos
+    ) {
+        return VisibleCut.clip(Minecraft.getInstance().level, pos, original.call(instance, state));
+    }
+    
+    /** The camera is at the origin, so it only changes the depth. */
+    @Unique
+    private static void ip_submitScaled(float scale, PoseStack poseStack, Runnable submit) {
+        if (!PortalRendering.isRendering()) {
+            submit.run();
+            return;
+        }
+        poseStack.pushPose();
+        poseStack.scale(scale, scale, scale);
+        submit.run();
+        poseStack.popPose();
+    }
+    
+    @Inject(method = "submitFeatures", at = @At("HEAD"))
+    private void onSubmitFeatures(
+        LevelRenderState levelRenderState, SubmitNodeCollector output, boolean renderOutline, CallbackInfo ci
+    ) {
+        if (PortalRendering.isRendering()) {
+            PortalLighting.submitSeam(
+                PortalRendering.getRenderingPortal(), levelRenderState.cameraRenderState.pos, output
+            );
+        }
     }
     
     @WrapOperation(

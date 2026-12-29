@@ -134,6 +134,28 @@ abstract class CutBlockModel implements BlockStateModel {
         }
     }
     
+    /** The part of the block on one side of a plane, closed with the surface of the cut */
+    static class VisibleHalf extends Half {
+        private final Face cut;
+        
+        /** @param distance from the plane to the center of the block */
+        VisibleHalf(BlockStateModel model, Direction direction, double distance) {
+            super(model, direction, PortalNeighbors.getPlanePos(direction, distance));
+            this.cut = new Face(
+                model, direction.getOpposite(), (float) (0.5 - distance + PortalNeighbors.CUT_OFFSET)
+            );
+        }
+        
+        @Override
+        public void emitQuads(
+            QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, BlockState state,
+            RandomSource random, Predicate<@Nullable Direction> cullTest
+        ) {
+            super.emitQuads(emitter, level, pos, state, random, cullTest);
+            cut.emitQuads(emitter, level, pos, state, random, cullTest);
+        }
+    }
+    
     /** Only one side of the block, moved into the block */
     static class Face extends CutBlockModel {
         private final Direction direction;

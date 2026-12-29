@@ -29,6 +29,12 @@ import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import qouteall.imm_ptl.core.render.lighting.PortalLighting;
+import qouteall.imm_ptl.core.render.lighting.VisibleCut;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.core.BlockPos;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -82,6 +88,11 @@ public abstract class MixinLevelExtractor {
     }
     
     //reload other world renderers when the main world renderer is reloaded
+    @Inject(method = "allChanged", at = @At("HEAD"))
+    private void beforeAllChanged(CallbackInfo ci) {
+        PortalLighting.invalidateSeams();
+    }
+    
     @Inject(method = "allChanged", at = @At("TAIL"))
     private void onReloadFinished(CallbackInfo ci) {
         if (ip_isMainLevelExtractor()) {
@@ -255,5 +266,17 @@ public abstract class MixinLevelExtractor {
     ) {
         return !WorldRenderInfo.isRendering() ||
             level.dimension() == RenderStates.originalPlayerDimension;
+    }
+    
+    /** If a portal cuts through the block then only a half of it is visible. */
+    @ModifyExpressionValue(
+        method = "extractBlockOutline",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/world/level/block/state/BlockState;getShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/shapes/CollisionContext;)Lnet/minecraft/world/phys/shapes/VoxelShape;"
+        )
+    )
+    private VoxelShape modifyOutlineShape(VoxelShape shape, @Local BlockPos pos) {
+        return VisibleCut.clip(level, pos, shape);
     }
 }

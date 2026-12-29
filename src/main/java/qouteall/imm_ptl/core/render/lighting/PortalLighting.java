@@ -10,6 +10,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,6 +29,7 @@ import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.ducks.IEPortalLitLevel;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.portal.PortalExtension;
 import qouteall.imm_ptl.core.portal.animation.UnilateralPortalState;
 import qouteall.imm_ptl.core.portal.shape.PortalShape;
 import qouteall.q_misc_util.Helper;
@@ -57,6 +59,9 @@ public class PortalLighting {
     
     /** Don't update the light in every tick while a portal is moving. */
     private static final int MIN_UNCHANGED_TICKS = 5;
+    
+    /** The unit is ticks. */
+    private static final int ONE_WAY_CHECK_INTERVAL = 20;
     
     private static final long MAX_NANOSECONDS_PER_TICK = 3_000_000;
     
@@ -99,9 +104,42 @@ public class PortalLighting {
         AABB borderBox;
         private AABB destBox;
         
-        Area(Portal portal) {
+        /** It's the destination of the portal. Then it's not part of the list of areas. */
+        private final boolean isReversed;
+        /** Not null if the portal only works in one direction */
+        private @Nullable PortalSeam seam;
+        private boolean isOneWay = false;
+        
+        private Area(Portal portal, ClientLevel level, boolean isReversed) {
             this.portal = portal;
-            this.level = (ClientLevel) portal.level();
+            this.level = level;
+            this.isReversed = isReversed;
+        }
+        
+        Area(Portal portal) {
+            this(portal, (ClientLevel) portal.level(), false);
+        }
+        
+        /** @return the destination of the portal, as if there was a portal that leads back */
+        static @Nullable Area createReversed(Portal portal) {
+            ClientLevel destLevel = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
+            if (destLevel == null) {
+                return null;
+            }
+            Area area = new Area(portal, destLevel, true);
+            area.shape = portal.getPortalShape().getReverse();
+            area.portalState = portal.getOtherSideState();
+            area.isCuttingBlocks = PortalNeighbors.isCuttingBlocks(area.portalState);
+            area.borderBox = area.shape.getBoundingBox(area.portalState, false, 0.001).inflate(PortalNeighbors.RANGE);
+            return area;
+        }
+        
+        private @Nullable ClientLevel getOtherLevel() {
+            return isReversed ? (ClientLevel) portal.level() : ClientWorldLoader.getOptionalWorld(portal.getDestDim());
+        }
+        
+        private Vec3 transformPoint(Vec3 point) {
+            return isReversed ? portal.inverseTransformPoint(point) : portal.transformPoint(point);
         }
         
         boolean isActive() {
@@ -128,7 +166,15 @@ public class PortalLighting {
                 ) {
                     continue;
                 }
-                addNeighbor(pos, center, consumer);
+                // All blocks around a vertex should agree on what is there.
+                // Otherwise the shadow of the wall around the portal would suddenly end.
+                if (isCuttingBlocks || isInShape(localPos)) {
+                    addNeighbor(pos, center, consumer);
+                }
+                else if (isReversed) {
+                    // the wall around the portal, on the side of the viewer
+                    addNeighbor(pos, center.subtract(portalState.getNormal().scale(2 * localPos.z())), consumer);
+                }
             }
         }
         
@@ -160,8 +206,8 @@ public class PortalLighting {
         }
         
         private void addNeighbor(BlockPos pos, Vec3 point, BiConsumer<BlockPos, PortalNeighbors.Neighbor> consumer) {
-            ClientLevel destLevel = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
-            BlockPos destPos = BlockPos.containing(portal.transformPoint(point));
+            ClientLevel destLevel = getOtherLevel();
+            BlockPos destPos = BlockPos.containing(transformPoint(point));
             if (destLevel != null && destLevel.hasChunkAt(destPos)) {
                 consumer.accept(pos, new PortalNeighbors.Neighbor(
                     destLevel.getBlockState(destPos),
@@ -296,6 +342,14 @@ public class PortalLighting {
                 area.portalState = null;
                 area.needsUpdate = true;
                 area.neighborsHash = 0;
+                area.seam = null;
+            }
+            if (!isRemoved && (area.portal.tickCount % ONE_WAY_CHECK_INTERVAL == 0 || area.portalState == null)) {
+                boolean isOneWay = isOneWay(area.portal);
+                if (isOneWay != area.isOneWay) {
+                    area.isOneWay = isOneWay;
+                    area.needsUpdate = true;
+                }
             }
             if (isRemoved) {
                 areas.remove(area.portal);
@@ -336,6 +390,36 @@ public class PortalLighting {
         }
         
         setLight(area, propagate(area));
+        
+        Area destination = area.isOneWay ? Area.createReversed(area.portal) : null;
+        area.seam = destination == null ? null : PortalSeam.create(destination);
+    }
+    
+    private static boolean isOneWay(Portal portal) {
+        if (PortalExtension.get(portal).reversePortal != null) {
+            return false;
+        }
+        ClientLevel destLevel = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
+        return destLevel != null && getAreas(destLevel).stream()
+            .noneMatch(other -> Portal.isReversePortal(portal, other.portal));
+    }
+    
+    /** The graphics settings or the textures changed. The meshes of the sections are also rebuilt then. */
+    public static void invalidateSeams() {
+        for (Area area : areas.values()) {
+            if (area.isOneWay) {
+                area.seam = null;
+                area.needsUpdate = true;
+            }
+        }
+    }
+    
+    /** Called when rendering what is visible through the portal. */
+    public static void submitSeam(Portal portal, Vec3 cameraPos, SubmitNodeCollector collector) {
+        Area area = areas.get(portal);
+        if (area != null && area.seam != null && area.isActive()) {
+            area.seam.submit(cameraPos, collector);
+        }
     }
     
     private static void markBorderDirty(Area area) {
