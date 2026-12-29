@@ -29,6 +29,7 @@ Si la destination est dans la boîte enregistrée et dans la même dimension, el
 
 - **Ne faites pas pivoter la vue.** Préférez les portails qui ne font que déplacer. Le jeu ombre différemment les faces nord, est, supérieure, etc. des blocs : la luminosité d'un mur change donc dans un portail pivoté. Construisez la partie cachée dans le sens où elle est vue.
 - **Faites fonctionner le portail dans les deux sens.** La lumière et les particules traversent un tel portail : les deux côtés peuvent donc être éclairés différemment. Un portail peut aussi être exactement sur un mur.
+- **Placez les mêmes blocs aux deux extrémités.** Un portail créé par une commande passe au milieu des blocs. Chaque bloc coupé est alors formé de deux moitiés, une de chaque côté. Ce sont deux vrais blocs : quand un joueur casse le premier, l'autre moitié reste. Pour l'éviter, placez le portail exactement entre deux blocs.
 - **Utilisez des dimensions au même type d'éclairage.** Le Nether et l'End affichent un même niveau de lumière avec d'autres couleurs.
 - **Utilisez le même sol des deux côtés**, car le son des pas en dépend.
 - **Ne changez pas l'échelle.** La taille de la personne qui traverse changerait.

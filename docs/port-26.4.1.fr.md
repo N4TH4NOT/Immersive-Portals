@@ -69,6 +69,8 @@ La version amont interrompt certains mouvements, animations et sons lors du pass
 - Tout près d'un portail, en regardant le long de celui-ci, une partie du contour du bloc visé derrière le portail peut manquer.
 - La lumière qui traverse un portail est seulement affichée. Les règles du jeu, comme l'apparition des monstres, utilisent le vrai niveau de lumière.
 - La lumière et les particules ne traversent ni les miroirs ni les portails globaux. La lumière a besoin d'un portail qui fonctionne dans les deux sens.
+- Un bloc coupé par un portail n'est refermé que si le portail fonctionne dans les deux sens et suit la grille des blocs. Les formes irrégulières, comme les escaliers et les barrières, restent ouvertes à la coupe.
+- Un bloc posé contre une face située exactement sur le portail arrive derrière le portail, où il n'est pas visible.
 - Les sources de lumière que d'autres mods définissent avec l'API de LambDynamicLights n'éclairent pas à travers les portails. L'option de ce mod qui ne reconstruit que les tronçons visibles n'a aucun effet, car les tronçons situés derrière les portails manqueraient.
 - Les sons traversent au plus 3 portails, situés à 64 blocs au maximum.
 - Une section de tronçon qui entre pour la première fois dans une vue peut manquer un court instant, le temps d'être compilée. Le jeu fait de même sans portail.
@@ -94,7 +96,7 @@ Options de `runClientGameTest` :
 - `-PallowSoftwareVulkan` autorise les pilotes Vulkan qui s'exécutent sur le processeur.
 - `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods. `-Penable_sound_mods=true` installe Presence Footsteps et Sound Physics Remastered. `-Penable_effect_mods=true` installe LambDynamicLights et Footprint Particle.
 
-`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. `SmoothnessTest` traverse plusieurs fois des portails en courant et compare quatre images par tick avec le même parcours sans portail : la personne qui joue dans toutes les vues, un autre joueur, un objet jeté, des particules et des lumières mobiles. Des murs pleins se trouvent juste derrière ces portails. `ParticleTest` contrôle les particules du jeu et d'autres mods. `StructureTest` visite des maisons générées avec le terrain.
+`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. `SmoothnessTest` traverse plusieurs fois des portails en courant et compare quatre images par tick avec le même parcours sans portail : la personne qui joue dans toutes les vues, un autre joueur, un objet jeté, des particules et des lumières mobiles. Des murs pleins se trouvent juste derrière ces portails. `CaveTest` relie deux grottes irrégulières : il compare le bloc visé à celui qui est visible, et la lumière des deux côtés du portail. `ParticleTest` contrôle les particules du jeu et d'autres mods. `StructureTest` visite des maisons générées avec le terrain.
 
 Le titre de la fenêtre indique le test et la scène.
 
@@ -113,7 +115,7 @@ Les tests ont été lancés sous Linux avec une AMD Radeon RX 7900 XTX (Mesa RAD
 | Configuration | Vulkan | OpenGL |
 | --- | --- | --- |
 | Sans autre mod | tous les tests client | `PortalRenderingTest`, `StructureTest`, une partie de `SeamlessnessTest` et de `SmoothnessTest` |
-| Sodium | rendu, téléportation, interaction, portails globaux, empilement de dimensions, baguette, écrans, `SeamlessnessTest`, `ParticleTest`, une partie de `SmoothnessTest` | `PortalRenderingTest` |
+| Sodium | rendu, téléportation, interaction, portails globaux, empilement de dimensions, baguette, écrans, `SeamlessnessTest`, `ParticleTest`, `CaveTest`, une partie de `SmoothnessTest` | `PortalRenderingTest` |
 | Iris sans pack de shaders | `PortalRenderingTest`, `StructureTest` | non testé |
 | Iris avec Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | une partie de `PortalRenderingTest` |
 | Presence Footsteps et Sound Physics Remastered | `CrossPortalSoundTest`, une partie de `SeamlessnessTest` | non testé |

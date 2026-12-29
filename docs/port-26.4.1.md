@@ -69,6 +69,8 @@ Upstream interrupts some movements, animations and sounds when something goes th
 - When a player is close to a portal and looks along it, a part of the outline of the targeted block behind the portal can be missing.
 - Light through portals is only displayed. The game rules, such as the spawning of monsters, use the real light level.
 - Light and particles do not go through mirrors and global portals. Light needs a portal that works in both directions.
+- A block that is cut by a portal is only closed if the portal works in both directions and follows the grid of the blocks. Irregular shapes, such as stairs and fences, stay open at the cut.
+- A block that is placed against a face that is exactly at the portal goes behind the portal, where it's not visible.
 - The light sources that other mods define with the API of LambDynamicLights do not shine through portals. Its option for rebuilding only the visible chunks has no effect, because the chunks behind portals would be missing.
 - Sounds go through up to 3 portals, and only through portals that are up to 64 blocks away.
 - A chunk section that comes into a view for the first time can be missing for a moment, until it is compiled. The game does the same without portals.
@@ -94,7 +96,7 @@ Options of `runClientGameTest`:
 - `-PallowSoftwareVulkan` allows Vulkan drivers that run on the CPU.
 - `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods. `-Penable_sound_mods=true` installs Presence Footsteps and Sound Physics Remastered. `-Penable_effect_mods=true` installs LambDynamicLights and Footprint Particle.
 
-`SeamlessnessTest` goes through a corridor with and without a portal. It compares every picture, position, animation and sound position. `SmoothnessTest` runs through portals several times and compares four frames per tick with the same run without portal: the player in all views, another player, a thrown item, particles and moving lights. There are solid walls directly behind these portals. `ParticleTest` checks the particles of the game and of other mods. `StructureTest` visits houses that were generated with the terrain.
+`SeamlessnessTest` goes through a corridor with and without a portal. It compares every picture, position, animation and sound position. `SmoothnessTest` runs through portals several times and compares four frames per tick with the same run without portal: the player in all views, another player, a thrown item, particles and moving lights. There are solid walls directly behind these portals. `CaveTest` connects two irregular caves: it compares the targeted block with the visible one, and the light on both sides of the portal. `ParticleTest` checks the particles of the game and of other mods. `StructureTest` visits houses that were generated with the terrain.
 
 The title of the window shows the test and the scene.
 
@@ -113,7 +115,7 @@ The tests were run on Linux with an AMD Radeon RX 7900 XTX (Mesa RADV):
 | Configuration | Vulkan | OpenGL |
 | --- | --- | --- |
 | Without other mods | all client tests | `PortalRenderingTest`, `StructureTest`, a part of `SeamlessnessTest` and `SmoothnessTest` |
-| Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens, `SeamlessnessTest`, `ParticleTest`, a part of `SmoothnessTest` | `PortalRenderingTest` |
+| Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens, `SeamlessnessTest`, `ParticleTest`, `CaveTest`, a part of `SmoothnessTest` | `PortalRenderingTest` |
 | Iris without shader pack | `PortalRenderingTest`, `StructureTest` | not tested |
 | Iris with Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | a part of `PortalRenderingTest` |
 | Presence Footsteps and Sound Physics Remastered | `CrossPortalSoundTest`, a part of `SeamlessnessTest` | not tested |

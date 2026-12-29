@@ -29,6 +29,7 @@ If the destination is inside the saved box and in the same dimension, it moves w
 
 - **Do not rotate the view.** Prefer portals that only move the player. The game shades the sides of blocks differently for north, east, up and so on, so the brightness of a wall changes in a rotated portal. Build the hidden part in the direction in which it is seen.
 - **Let the portal work in both directions.** Light and particles go through such a portal, so both sides may be lit differently. A portal can also be exactly on a wall.
+- **Use the same blocks at both ends.** A portal that is created by a command goes through the middle of blocks. Then each block that it cuts consists of two halves, one from each side. They are two real blocks: when a player breaks the first one, the other half remains. To avoid that, put the portal exactly between two blocks.
 - **Use dimensions with the same kind of light.** The Nether and the End display the same light level with other colors.
 - **Use the same floor on both sides**, because the sound of footsteps depends on it.
 - **Do not scale.** The size of the player would change.
