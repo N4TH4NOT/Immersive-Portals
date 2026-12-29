@@ -1,9 +1,13 @@
 [English version](changelog.md)
 
-Cette version corrige les portails qui passent au milieu des blocs, comme ceux de la commande `/portal make_portal` et souvent ceux de la baguette.
+Cette version améliore les portails à sens unique et les blocs qui touchent un portail.
 
-- **Lumière :** elle ne change plus brusquement au niveau du portail quand les deux côtés sont éclairés différemment. Un bloc coupé en deux par un portail a la même lumière des deux côtés.
-- **Blocs coupés :** quand les deux moitiés ne vont pas ensemble, par exemple de la pierre d'un côté et de l'air de l'autre, la face de coupe est maintenant dessinée. Auparavant, on voyait à travers le bloc, mais c'était lui qui était visé et cassé.
-- **Interaction :** le bloc visé est toujours celui qui est visible, y compris juste au bord du portail.
+- **Portails à sens unique :** les blocs situés de l'autre côté ne sont plus assombris le long du portail, et on ne voit plus à travers les blocs que le portail coupe. Cette correction n'existe que dans l'image vue à travers le portail : de l'autre côté, rien ne révèle le portail.
+- **Ombres autour d'un portail :** l'ombre au pied du mur qui entoure un portail ne s'arrête plus d'un coup aux coins du portail.
+- **Lumière dynamique (LambDynamicLights) :** elle suit la même règle que la lumière des blocs. Elle vient de la destination vers le côté d'où l'on voit à travers le portail, et pas l'inverse.
+- **Pose de blocs :** un bloc posé contre une face qui touche le portail arrive devant le portail, du côté du joueur. Auparavant, il était posé dans l'espace caché derrière la destination.
+- **Contour :** le contour du bloc visé et les fissures d'un bloc en train d'être cassé sont visibles, même si le bloc touche le portail ou est coupé par lui.
+
+Le client et le serveur doivent utiliser la même version du mod.
 
 Cette version est expérimentale. Voir [les notes du portage](docs/port-26.4.1.fr.md) pour les limitations connues et [le guide](docs/non-euclidean-structures.fr.md) pour les structures à géométrie impossible.
