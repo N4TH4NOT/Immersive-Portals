@@ -148,7 +148,9 @@ public class BlockManipulationClient {
             }
             double portalDistance = portalHit == null ? Double.MAX_VALUE : ray.getDistance(portalHit.hitPos());
             
-            BlockHitResult currentBlockHitResult = raytraceBlock(ray, beginDistance, maxRange, player);
+            BlockHitResult currentBlockHitResult = raytraceBlock(
+                ray, beginDistance, maxRange, player, portals.isEmpty() ? null : portals.getLast()
+            );
             double currentBlockDistance = currentBlockHitResult == null ?
                 Double.MAX_VALUE : ray.getDistance(currentBlockHitResult.getLocation());
             
@@ -268,10 +270,11 @@ public class BlockManipulationClient {
     }
     
     /**
+     * @param lastPortal the portal that the ray came out from
      * @return null if there is no block
      */
     private static @Nullable BlockHitResult raytraceBlock(
-        Ray ray, double beginDistance, double endDistance, LocalPlayer player
+        Ray ray, double beginDistance, double endDistance, LocalPlayer player, @Nullable Portal lastPortal
     ) {
         ClientLevel world = ray.world;
         // the first block may begin exactly at the portal
@@ -295,20 +298,22 @@ public class BlockManipulationClient {
                 BlockHitResult hitResult = world.clipWithInteractionOverride(
                     from, to, blockPos, shape, blockState
                 );
-                if (hitResult != null && beginDistance != 0 && hitResult.isInside()) {
-                    Vec3 firstPoint = ray.getPoint(beginDistance + 0.005);
-                    if (shape.toAabbs().stream().noneMatch(box -> box.move(blockPos).contains(firstPoint))) {
-                        // it's directly behind the destination of the portal
-                        return null;
-                    }
-                }
-                if (hitResult != null && beginDistance != 0 &&
-                    ray.getDistance(hitResult.getLocation()) < beginDistance - 0.001 && !hitResult.isInside()
+                if (hitResult == null || lastPortal == null || !hitResult.isInside() &&
+                    ray.getDistance(hitResult.getLocation()) >= beginDistance - 0.001
                 ) {
-                    // it's before the portal
+                    return hitResult;
+                }
+                Vec3 firstPoint = ray.getPoint(beginDistance + 0.005);
+                if (shape.toAabbs().stream().noneMatch(box -> box.move(blockPos).contains(firstPoint))) {
+                    // it's directly behind the destination of the portal
                     return null;
                 }
-                return hitResult;
+                // The portal cuts through the block. The surface of the cut is visible.
+                Vec3 normal = lastPortal.getContentDirection();
+                return new BlockHitResult(
+                    ray.getPoint(beginDistance), Direction.getApproximateNearest(-normal.x, -normal.y, -normal.z),
+                    blockPos.immutable(), false
+                );
             },
             c -> null
         );
