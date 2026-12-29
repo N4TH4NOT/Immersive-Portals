@@ -16,6 +16,7 @@
       "qouteall.imm_ptl.test.client.ParticleTest",
       "qouteall.imm_ptl.test.client.PortalInteractionTest",
       "qouteall.imm_ptl.test.client.PortalEntityInteractionTest",
+      "qouteall.imm_ptl.test.client.CaveTest",
       "qouteall.imm_ptl.test.client.CrossPortalSoundTest",
       "qouteall.imm_ptl.test.client.StructureTest",
       "qouteall.imm_ptl.test.client.PortalGenerationTest",

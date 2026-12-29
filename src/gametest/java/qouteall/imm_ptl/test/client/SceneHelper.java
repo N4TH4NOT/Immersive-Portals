@@ -43,6 +43,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -444,19 +445,23 @@ public class SceneHelper implements AutoCloseable {
         int radius = image.getHeight() / 90;
         int centerX = Math.clamp((int) (x * image.getWidth()), radius, image.getWidth() - radius - 1);
         int centerY = Math.clamp((int) (y * image.getHeight()), radius, image.getHeight() - radius - 1);
-        int red = 0;
-        int green = 0;
-        int blue = 0;
+        int number = (2 * radius + 1) * (2 * radius + 1);
+        int[][] channels = new int[3][number];
+        int index = 0;
         for (int pixelX = centerX - radius; pixelX <= centerX + radius; pixelX++) {
             for (int pixelY = centerY - radius; pixelY <= centerY + radius; pixelY++) {
                 Color color = new Color(image.getRGB(pixelX, pixelY));
-                red += color.getRed();
-                green += color.getGreen();
-                blue += color.getBlue();
+                channels[0][index] = color.getRed();
+                channels[1][index] = color.getGreen();
+                channels[2][index] = color.getBlue();
+                index++;
             }
         }
-        int number = (2 * radius + 1) * (2 * radius + 1);
-        return new Color(red / number, green / number, blue / number);
+        // the median ignores the particles that randomly float in front, for example in the forests of the Nether
+        for (int[] channel : channels) {
+            Arrays.sort(channel);
+        }
+        return new Color(channels[0][number / 2], channels[1][number / 2], channels[2][number / 2]);
     }
     
     @Override

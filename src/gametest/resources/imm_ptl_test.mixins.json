@@ -10,6 +10,7 @@
   "client": [
     "ClientAvatarStateAccessor",
     "HudAccessor",
+    "MinecraftAccessor",
     "MixinCardinalLighting",
     "MixinDeltaTrackerTimer",
     "MixinItemEntity",
