@@ -14,5 +14,5 @@ void main() {
     }
 
     fragColor = AreaColor;
-    gl_FragDepth = portal_area_depth(clipPosition);
+    gl_FragDepth = portal_area_depth(clipPosition, gl_FragCoord.z);
 }

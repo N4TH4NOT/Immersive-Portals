@@ -19,7 +19,7 @@ void main() {
     ivec2 samplePosition = portal_area_sample_position(gl_FragCoord.xy, textureSize(InDepthSampler, 0));
     float outerDepth = texelFetch(InDepthSampler, samplePosition, 0).r;
 
-    if (clipDistance < 0.0 || portal_area_depth(clipPosition) < outerDepth) {
+    if (clipDistance < 0.0 || portal_area_depth(clipPosition, gl_FragCoord.z) < outerDepth) {
         discard;
     }
 

@@ -29,7 +29,7 @@ void main() {
     }
     gl_FragDepth = portal_area_transform_depth(clipPosition, innerDepth);
     #else
-    gl_FragDepth = portal_area_depth(clipPosition);
+    gl_FragDepth = portal_area_depth(clipPosition, gl_FragCoord.z);
     #endif
 
     fragColor = vec4(texelFetch(InSampler, samplePosition, 0).rgb, 1.0);

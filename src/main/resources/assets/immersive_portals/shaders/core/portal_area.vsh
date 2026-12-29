@@ -14,5 +14,10 @@ void main() {
 
     // The portal area should not be clipped by the near plane when the camera is very close to the portal.
     // The real depth is written by the fragment shader.
-    gl_Position = vec4(clipPosition.x * GeometryFlipX, clipPosition.y, clipPosition.w * 0.5, clipPosition.w);
+    #ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
+    float z = (clipPosition.z + clipPosition.w * PORTAL_AREA_DEPTH_OFFSET) * PORTAL_AREA_DEPTH_SCALE;
+    #else
+    float z = clipPosition.w * 0.5;
+    #endif
+    gl_Position = vec4(clipPosition.x * GeometryFlipX, clipPosition.y, z, clipPosition.w);
 }

@@ -10,11 +10,18 @@ layout(std140) uniform PortalArea {
     float SampleFlipX;
 };
 
+// They keep the portal area between the near plane and the far plane.
+const float PORTAL_AREA_DEPTH_SCALE = 1.0 / 65536.0;
+const float PORTAL_AREA_DEPTH_OFFSET = 1.0 / 1024.0;
+
 // The vertex shader moves the portal area to avoid near plane clipping. This is the real depth.
-float portal_area_depth(vec4 clipPosition) {
-    float depth = clipPosition.z / clipPosition.w;
-    #ifndef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
-    depth = depth * 0.5 + 0.5;
+float portal_area_depth(vec4 clipPosition, float fragmentDepth) {
+    #ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
+    // It's more accurate than an interpolated position when the camera is very close to a large portal.
+    // The portal area should not be behind the wall that it's on.
+    float depth = fragmentDepth / PORTAL_AREA_DEPTH_SCALE - PORTAL_AREA_DEPTH_OFFSET;
+    #else
+    float depth = clipPosition.z / clipPosition.w * 0.5 + 0.5;
     #endif
     return clamp(depth, 0.0, 1.0);
 }
