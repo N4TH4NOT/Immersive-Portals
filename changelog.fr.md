@@ -1,12 +1,14 @@
 [English version](changelog.md)
 
-Cette version améliore les portails à sens unique et les blocs qui touchent un portail.
+Cette version affiche les portails comme une partie du terrain et permet des structures avec de nombreux portails.
 
-- **Portails à sens unique :** les blocs situés de l'autre côté ne sont plus assombris le long du portail, et on ne voit plus à travers les blocs que le portail coupe. Cette correction n'existe que dans l'image vue à travers le portail : de l'autre côté, rien ne révèle le portail.
-- **Ombres autour d'un portail :** l'ombre au pied du mur qui entoure un portail ne s'arrête plus d'un coup aux coins du portail.
-- **Lumière dynamique (LambDynamicLights) :** elle suit la même règle que la lumière des blocs. Elle vient de la destination vers le côté d'où l'on voit à travers le portail, et pas l'inverse.
-- **Pose de blocs :** un bloc posé contre une face qui touche le portail arrive devant le portail, du côté du joueur. Auparavant, il était posé dans l'espace caché derrière la destination.
-- **Contour :** le contour du bloc visé et les fissures d'un bloc en train d'être cassé sont visibles, même si le bloc touche le portail ou est coupé par lui.
+- **Les portails apparaissent avec le terrain :** chaque partie d'un portail apparaît dans la même image que les blocs sur lesquels elle repose, et le monde situé derrière est déjà là.
+- **De nombreux portails :** les portails cachés par des blocs ne sont plus rendus, et seule la partie visible des autres l'est. Dans un labyrinthe de 128 portails, le jeu rend en moyenne moins d'une vue de portail par image au lieu de 160, sans aucune différence visible.
+- **Plus de portails vides :** le monde d'un portail est préparé avant qu'on le regarde pour la première fois. Le serveur charge jusqu'à 100 destinations différentes, et les portails ne sont plus vides quand le jeu est lent.
+- **Lumière dynamique (LambDynamicLights) avec un portail à sens unique :** la lumière d'une torche devant le portail est visible partout dans l'image du portail. À la destination, rien ne révèle cette lumière tant qu'elle n'a pas traversé le portail. Déplacer la torche ne provoque plus d'à-coups.
+- **Lumière et ombres :** il n'y a plus de trace visible aux portails qui font pivoter la vue, et les murs y gardent leur luminosité. Après le passage d'un portail, l'image change lentement et non d'un coup.
+- **Fins liserés :** le bord des blocs situés derrière la destination et le mur situé derrière un grand portail ne sont plus visibles par instants.
+- **`/tp` :** une personne téléportée ne traverse plus les portails situés sur le trajet.
 
 Le client et le serveur doivent utiliser la même version du mod.
 

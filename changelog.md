@@ -1,12 +1,14 @@
 [Version française](changelog.fr.md)
 
-This version improves portals that only work in one direction and blocks that touch a portal.
+This version displays portals like a part of the terrain and supports structures with many portals.
 
-- **One-way portals:** the blocks on the other side are no longer darker along the portal, and players can't see through the blocks that the portal cuts. This correction only exists in the view through the portal: on the other side, nothing tells that there is a portal.
-- **Shadows around a portal:** the shadow at the bottom of the wall around a portal no longer ends suddenly at the corners of the portal.
-- **Dynamic light (LambDynamicLights):** it follows the same rule as the light of blocks. It comes from the destination to the side from which players look through the portal, and not in the other direction.
-- **Placing blocks:** a block that is placed against a face that touches the portal is placed in front of the portal, on the side of the player. Before, it was placed in the hidden space behind the destination.
-- **Outline:** the outline of the targeted block and the cracks of a block that is being broken are visible, also if the block touches the portal or is cut by it.
+- **Portals appear with the terrain:** every part of a portal appears in the same frame as the blocks that it is on, and the world behind it is already there.
+- **Many portals:** portals that are hidden by blocks are no longer rendered, and only the visible part of the other ones is. In a labyrinth with 128 portals, the game renders less than 1 portal view per frame instead of 160 on average, without any visible difference.
+- **No empty portals:** the world in a portal is prepared before the player looks at it for the first time. The server loads the destinations of up to 100 different places, and portals are no longer empty when the game is slow.
+- **Dynamic light (LambDynamicLights) with one-way portals:** the light of a torch in front of the portal is visible everywhere in the view of the portal. At the destination, nothing shows the light until it has gone through the portal. Moving the torch no longer interrupts the rendering.
+- **Light and shadows:** there is no longer a visible line at portals that rotate the view, and walls keep their brightness in them. After going through a portal, the view changes slowly and not suddenly.
+- **Thin lines:** the edge of the blocks behind the destination and the wall behind a large portal are no longer visible for a moment.
+- **`/tp`:** a player who is teleported no longer goes through the portals on the way.
 
 The client and the server must use the same version of the mod.
 

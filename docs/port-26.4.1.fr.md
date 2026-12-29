@@ -52,13 +52,38 @@ La version amont interrompt certains mouvements, animations et sons lors du pass
 - Un portail peut être posé exactement sur un mur. Il ne scintille pas, et le mur derrière lui ne repousse personne. La propriété `flickersOnBlocks` du portail active le scintillement.
 - Les particules traversent les portails. Celles qui touchent un portail sont affichées des deux côtés, et les blocs situés derrière le portail ne les arrêtent pas. Le code se trouve dans `qouteall.imm_ptl.core.render.particle`.
 - La lumière traverse les portails, et les blocs voisins d'un portail sont ombrés comme ceux que l'on y voit. Le code se trouve dans `qouteall.imm_ptl.core.render.lighting`. L'option `enableLightThroughPortals` la désactive.
-- LambDynamicLights a des sources de lumière séparées pour chaque dimension, et elles éclairent à travers 2 portails au plus.
+- La luminosité d'un mur ne change plus dans un portail qui fait pivoter la vue. Après le passage, l'ombrage revient lentement à la normale, en 20 secondes.
+- LambDynamicLights a des sources de lumière séparées pour chaque dimension, et elles éclairent à travers 2 portails au plus. Avec un portail à sens unique, la lumière d'un objet tenu devant le portail est visible dans l'image du portail, mais pas pour ceux qui se trouvent à la destination. Après le passage, l'image du portail se fond dans l'image normale en une seconde environ. La lumière dans l'image d'un portail à sens unique est calculée dans un autre fil d'exécution : elle peut suivre l'objet avec une ou deux images de retard.
+- Un portail apparaît en même temps que le terrain. Un grand portail apparaît partie par partie, chacune avec les blocs sur lesquels elle repose. Pour cela, le serveur charge la destination avant d'envoyer le tronçon qui contient le portail, et le client attend que les sections situées derrière le portail soient construites, pendant 2 secondes au plus. Un mur avec un portail apparaît donc un peu plus tard que sans portail. Le code se trouve dans `PortalArrival` et `PlayerChunkLoading`.
+- Quand le serveur fixe la position d'un joueur, par exemple avec `/tp`, celui-ci ne traverse plus les portails situés entre l'ancienne et la nouvelle position.
 - Les blocs situés juste derrière la destination d'un portail sont ignorés quand on vise à travers lui.
 - Les portails enregistrés dans des structures suivent la structure. Voir [les structures à géométrie impossible](non-euclidean-structures.fr.md).
 
+### De nombreux portails
+
+La version amont demande à la carte graphique si un portail est visible. L'API graphique du jeu ne le permet pas. `PortalOcclusion` cherche donc quelle partie d'un portail est cachée par des blocs pleins et opaques :
+
+- Un portail entièrement caché n'est pas rendu. Si une partie est visible, seul le monde situé derrière cette partie est rendu.
+- Une partie n'est considérée comme cachée que si elle l'est depuis toutes les positions proches des yeux : rien de visible ne manque. Les feuilles, le verre, les escaliers et les entités ne cachent jamais un portail. Les portails globaux, les portails en forme de boîte, ceux avec l'option « fuse view » et ceux de plus de 64 blocs sont toujours rendus.
+- Seules les sections de tronçon visibles sont construites. `PortalPreparation` rend donc le monde des portails cachés sans l'afficher, un portail par image au plus, jusqu'à ce qu'il soit construit. Le portail n'est ainsi pas vide quand on arrive au coin d'un couloir.
+- `/imm_ptl_client_debug portal_occlusion_culling_disable` désactive ce tri pour comparer.
+
+Résultats moyens dans un labyrinthe (Radeon RX 7900 XTX, Vulkan, 1280×720, 16 positions aléatoires) :
+
+| Labyrinthe | Vues de portail rendues par image | Durée d'une image |
+| --- | --- | --- |
+| 60 portails | 70 → 1,1 | 7,8 ms → 0,7 ms |
+| 128 portails | 160 → 0,6 | 16,2 ms → 0,9 ms |
+
+Le chargement des destinations a aussi changé :
+
+- Le serveur charge au plus 100 destinations différentes par joueur, les plus proches d'abord. La version amont ne charge plus qu'une seule destination s'il y a plus de 100 portails.
+- Quand le jeu est lent, le terrain visible dans un portail s'étend au moins jusqu'à 4 tronçons derrière le portail, et les destinations des portails vus à travers d'autres portails restent chargées. Auparavant, ces portails étaient vides.
+- Les premières secondes après l'entrée dans un monde ne comptent pas pour mesurer la vitesse du jeu, car il est toujours lent à ce moment-là.
+
 ## Limitations connues
 
-- L'API graphique du jeu n'a pas de requêtes d'occlusion. Un portail caché derrière un mur est tout de même rendu s'il est dans le champ de vision. Les options `visibilityPrediction` et `useDepthClampForPortalRendering` n'ont aucun effet.
+- Les options `visibilityPrediction` et `useDepthClampForPortalRendering` n'ont aucun effet.
 - Avec Sodium, les vues à l'intérieur des portails ne choisissent les sections de tronçons que selon le champ de vision. L'élagage des grottes n'y est pas appliqué.
 - Avec des packs de shaders :
   - les portails avec l'option « fuse view » sont rendus comme des portails normaux ;
@@ -70,7 +95,7 @@ La version amont interrompt certains mouvements, animations et sons lors du pass
 - La lumière qui traverse un portail est seulement affichée. Les règles du jeu, comme l'apparition des monstres, utilisent le vrai niveau de lumière.
 - La lumière et les particules ne traversent ni les miroirs ni les portails globaux. La lumière va seulement de la destination vers le côté d'où l'on voit à travers le portail.
 - Un bloc coupé par un portail n'est refermé que si le portail suit la grille des blocs. Les formes irrégulières, comme les escaliers et les barrières, restent ouvertes à la coupe.
-- À la destination d'un portail à sens unique, l'ombrage le long du portail n'est pas corrigé pour les fluides et les blocs translucides, comme l'eau et le verre teinté.
+- Dans l'image d'un portail à sens unique, l'ombrage le long du portail n'est pas corrigé pour les fluides et les blocs translucides, comme l'eau et le verre teinté, et les lumières mobiles situées devant le portail ne les éclairent pas.
 - Un objet qui n'est pas un bloc, un porte-armure ou un coussin, par exemple un cadre, arrive derrière le portail s'il est posé contre une face qui touche le portail.
 - Les sources de lumière que d'autres mods définissent avec l'API de LambDynamicLights n'éclairent pas à travers les portails. L'option de ce mod qui ne reconstruit que les tronçons visibles n'a aucun effet, car les tronçons situés derrière les portails manqueraient.
 - Les sons traversent au plus 3 portails, situés à 64 blocs au maximum.
@@ -97,7 +122,7 @@ Options de `runClientGameTest` :
 - `-PallowSoftwareVulkan` autorise les pilotes Vulkan qui s'exécutent sur le processeur.
 - `-Penable_sodium=true`, `-Penable_iris=true` et `-Penable_gravity_changer=true` installent ces mods. `-Penable_sound_mods=true` installe Presence Footsteps et Sound Physics Remastered. `-Penable_effect_mods=true` installe LambDynamicLights et Footprint Particle.
 
-`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. `SmoothnessTest` traverse plusieurs fois des portails en courant et compare quatre images par tick avec le même parcours sans portail : la personne qui joue dans toutes les vues, un autre joueur, un objet jeté, des particules et des lumières mobiles. Des murs pleins se trouvent juste derrière ces portails. `CaveTest` relie deux grottes irrégulières : il compare le bloc visé à celui qui est visible, et la lumière des deux côtés du portail. Il vérifie aussi que la destination d'un portail à sens unique reste identique vue de l'extérieur, et que l'on peut utiliser un bloc qui touche le portail. `ParticleTest` contrôle les particules du jeu et d'autres mods. `StructureTest` visite des maisons générées avec le terrain.
+`SeamlessnessTest` parcourt un couloir avec et sans portail, et compare chaque image, position, animation et position de son. `SmoothnessTest` traverse plusieurs fois des portails en courant et compare quatre images par tick avec le même parcours sans portail : la personne qui joue dans toutes les vues, un autre joueur, un objet jeté, des particules et des lumières mobiles. Des murs pleins se trouvent juste derrière ces portails. `CaveTest` relie deux grottes irrégulières : il compare le bloc visé à celui qui est visible, et la lumière des deux côtés du portail. Il vérifie aussi que la destination d'un portail à sens unique reste identique vue de l'extérieur, que l'on peut utiliser un bloc qui touche le portail, et qu'un tunnel reste identique si sa seconde moitié est orientée autrement. `ParticleTest` contrôle les particules du jeu et d'autres mods. `StructureTest` visite des maisons générées avec le terrain. `PortalArrivalTest` vérifie qu'un portail apparaît dans la même image que les blocs sur lesquels il repose. `LabyrinthTest` visite un labyrinthe de 60 portails, compare chaque image avec et sans le tri des portails cachés, et mesure la durée.
 
 Le titre de la fenêtre indique le test et la scène.
 
@@ -115,12 +140,12 @@ Les tests ont été lancés sous Linux avec une AMD Radeon RX 7900 XTX (Mesa RAD
 
 | Configuration | Vulkan | OpenGL |
 | --- | --- | --- |
-| Sans autre mod | tous les tests client | `PortalRenderingTest`, `StructureTest`, une partie de `SeamlessnessTest` et de `SmoothnessTest` |
-| Sodium | rendu, téléportation, interaction, portails globaux, empilement de dimensions, baguette, écrans, `SeamlessnessTest`, `ParticleTest`, `CaveTest`, une partie de `SmoothnessTest` | `PortalRenderingTest` |
-| Iris sans pack de shaders | `PortalRenderingTest`, `StructureTest` | non testé |
-| Iris avec Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | une partie de `PortalRenderingTest` |
+| Sans autre mod | tous les tests client | `PortalRenderingTest`, `StructureTest`, `LabyrinthTest`, une partie de `SeamlessnessTest`, `SmoothnessTest`, `CaveTest` et `PortalArrivalTest` |
+| Sodium | rendu, téléportation, interaction, portails globaux, empilement de dimensions, baguette, écrans, `SeamlessnessTest`, `ParticleTest`, `CaveTest`, `LabyrinthTest`, `PortalArrivalTest`, une partie de `SmoothnessTest` | `PortalRenderingTest` |
+| Iris sans pack de shaders | `PortalRenderingTest`, `StructureTest`, une partie de `LabyrinthTest` et de `CaveTest` | non testé |
+| Iris avec Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest`, une partie de `LabyrinthTest` et de `PortalArrivalTest` | une partie de `PortalRenderingTest` |
 | Presence Footsteps et Sound Physics Remastered | `CrossPortalSoundTest`, une partie de `SeamlessnessTest` | non testé |
-| LambDynamicLights, y compris avec Sodium | les scènes de `SmoothnessTest` avec des lumières mobiles | non testé |
+| LambDynamicLights, y compris avec Sodium | les scènes de `SmoothnessTest` et de `CaveTest` avec des lumières mobiles | non testé |
 | Footprint Particle | `ParticleTest` | non testé |
 | Gravity Changer | `GravityChangerTest`, `PortalTeleportationTest` | non testé |
 

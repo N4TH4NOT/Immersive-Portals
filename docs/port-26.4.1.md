@@ -52,13 +52,38 @@ Upstream interrupts some movements, animations and sounds when something goes th
 - A portal can be exactly on a wall. It does not flicker, and the wall behind it does not push the player. The portal property `flickersOnBlocks` turns the flickering on.
 - Particles go through portals. The ones that touch a portal are drawn on both sides, and the blocks behind the portal do not stop them. The code is in `qouteall.imm_ptl.core.render.particle`.
 - Light shines through portals, and the blocks next to a portal are shaded like the ones that are seen there. The code is in `qouteall.imm_ptl.core.render.lighting`. The option `enableLightThroughPortals` turns it off.
-- LambDynamicLights has separate light sources for every dimension, and they shine through up to 2 portals.
+- The brightness of a wall no longer changes in a portal that rotates the view. After going through it, the shading slowly returns to normal, in 20 seconds.
+- LambDynamicLights has separate light sources for every dimension, and they shine through up to 2 portals. With a one-way portal, the light of an item that is held in front of the portal is visible in the view of the portal, but not for those who stand at the destination. After going through the portal, the view of the portal changes into the normal one in about one second. The light in the view of a one-way portal is computed in another thread, so it can follow the item one or two frames later.
+- A portal appears together with the terrain. A large portal appears part by part, every part together with the blocks that it is on. For that, the server loads the destination before it sends the chunk with the portal, and the client waits until the sections behind the portal are built, for up to 2 seconds. So a wall with a portal appears a bit later than without. The code is in `PortalArrival` and `PlayerChunkLoading`.
+- When the server sets the position of a player, for example with `/tp`, the player no longer goes through the portals between the old and the new position.
 - The blocks directly behind the destination of a portal are ignored when a player points through it.
 - Portals that are saved in structures follow the structure. See [structures with impossible geometry](non-euclidean-structures.md).
 
+### Many portals
+
+Upstream uses the graphics card to find out whether a portal is visible. The graphics API of the game does not support this. Instead, `PortalOcclusion` checks which part of a portal is hidden by full opaque blocks:
+
+- A portal that is completely hidden is not rendered. If a part of it is visible, only the world behind this part is rendered.
+- A part only counts as hidden if it is hidden from every position near the eyes, so nothing visible is missing. Leaves, glass, stairs and entities never hide a portal. Global portals, box portals, portals with the "fuse view" option and portals that are larger than 64 blocks are always rendered.
+- Only visible chunk sections are built. `PortalPreparation` therefore renders the world in hidden portals without displaying it, at most one portal per frame, until it is built. So the portal is not empty when the player comes around a corner.
+- `/imm_ptl_client_debug portal_occlusion_culling_disable` turns it off for comparison.
+
+Average results in a labyrinth (Radeon RX 7900 XTX, Vulkan, 1280×720, 16 random positions):
+
+| Labyrinth | Rendered portal views per frame | Time per frame |
+| --- | --- | --- |
+| 60 portals | 70 → 1.1 | 7.8 ms → 0.7 ms |
+| 128 portals | 160 → 0.6 | 16.2 ms → 0.9 ms |
+
+The loading of the destinations also changed:
+
+- The server loads up to 100 different destinations per player, the nearest ones first. Upstream only loads one single destination if there are more than 100 portals.
+- When the game is slow, the terrain in a portal is displayed at least up to 4 chunks behind the portal, and the destinations of portals that are seen through other portals stay loaded. Before, these portals were empty.
+- The first seconds after joining a world are not used to measure the speed of the game, because it is always slow then.
+
 ## Known limitations
 
-- The graphics API of the game has no occlusion queries. A portal that is behind a wall is still rendered if it is in the view. The options `visibilityPrediction` and `useDepthClampForPortalRendering` have no effect.
+- The options `visibilityPrediction` and `useDepthClampForPortalRendering` have no effect.
 - With Sodium, the views inside portals only use the view frustum to select chunk sections. There is no cave culling in them.
 - With shader packs:
   - the portals with the "fuse view" option are rendered like normal portals;
@@ -70,7 +95,7 @@ Upstream interrupts some movements, animations and sounds when something goes th
 - Light through portals is only displayed. The game rules, such as the spawning of monsters, use the real light level.
 - Light and particles do not go through mirrors and global portals. Light only goes from the destination to the side from which players look through the portal.
 - A block that is cut by a portal is only closed if the portal follows the grid of the blocks. Irregular shapes, such as stairs and fences, stay open at the cut.
-- At the destination of a one-way portal, the shading along the portal is not corrected for fluids and translucent blocks, such as water and stained glass.
+- In the view of a one-way portal, the shading along the portal is not corrected for fluids and translucent blocks, such as water and stained glass, and moving lights in front of the portal do not shine on them.
 - An item that is not a block, an armor stand or a cushion, for example an item frame, goes behind the portal if it's placed against a face that touches the portal.
 - The light sources that other mods define with the API of LambDynamicLights do not shine through portals. Its option for rebuilding only the visible chunks has no effect, because the chunks behind portals would be missing.
 - Sounds go through up to 3 portals, and only through portals that are up to 64 blocks away.
@@ -97,7 +122,7 @@ Options of `runClientGameTest`:
 - `-PallowSoftwareVulkan` allows Vulkan drivers that run on the CPU.
 - `-Penable_sodium=true`, `-Penable_iris=true` and `-Penable_gravity_changer=true` install these mods. `-Penable_sound_mods=true` installs Presence Footsteps and Sound Physics Remastered. `-Penable_effect_mods=true` installs LambDynamicLights and Footprint Particle.
 
-`SeamlessnessTest` goes through a corridor with and without a portal. It compares every picture, position, animation and sound position. `SmoothnessTest` runs through portals several times and compares four frames per tick with the same run without portal: the player in all views, another player, a thrown item, particles and moving lights. There are solid walls directly behind these portals. `CaveTest` connects two irregular caves: it compares the targeted block with the visible one, and the light on both sides of the portal. It also checks that the destination of a one-way portal looks the same from outside, and that a block that touches the portal can be used. `ParticleTest` checks the particles of the game and of other mods. `StructureTest` visits houses that were generated with the terrain.
+`SeamlessnessTest` goes through a corridor with and without a portal. It compares every picture, position, animation and sound position. `SmoothnessTest` runs through portals several times and compares four frames per tick with the same run without portal: the player in all views, another player, a thrown item, particles and moving lights. There are solid walls directly behind these portals. `CaveTest` connects two irregular caves: it compares the targeted block with the visible one, and the light on both sides of the portal. It also checks that the destination of a one-way portal looks the same from outside, that a block that touches the portal can be used, and that a tunnel looks the same if its second half has another direction. `ParticleTest` checks the particles of the game and of other mods. `StructureTest` visits houses that were generated with the terrain. `PortalArrivalTest` checks that a portal appears in the same frame as the blocks that it is on. `LabyrinthTest` visits a labyrinth with 60 portals, compares every picture with and without hiding the portals, and measures the time.
 
 The title of the window shows the test and the scene.
 
@@ -115,12 +140,12 @@ The tests were run on Linux with an AMD Radeon RX 7900 XTX (Mesa RADV):
 
 | Configuration | Vulkan | OpenGL |
 | --- | --- | --- |
-| Without other mods | all client tests | `PortalRenderingTest`, `StructureTest`, a part of `SeamlessnessTest` and `SmoothnessTest` |
-| Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens, `SeamlessnessTest`, `ParticleTest`, `CaveTest`, a part of `SmoothnessTest` | `PortalRenderingTest` |
-| Iris without shader pack | `PortalRenderingTest`, `StructureTest` | not tested |
-| Iris with Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest` | a part of `PortalRenderingTest` |
+| Without other mods | all client tests | `PortalRenderingTest`, `StructureTest`, `LabyrinthTest`, a part of `SeamlessnessTest`, `SmoothnessTest`, `CaveTest` and `PortalArrivalTest` |
+| Sodium | rendering, teleportation, interaction, global portals, dimension stack, wand, screens, `SeamlessnessTest`, `ParticleTest`, `CaveTest`, `LabyrinthTest`, `PortalArrivalTest`, a part of `SmoothnessTest` | `PortalRenderingTest` |
+| Iris without shader pack | `PortalRenderingTest`, `StructureTest`, a part of `LabyrinthTest` and `CaveTest` | not tested |
+| Iris with Complementary Reimagined r5.10.1 | `PortalRenderingTest`, `PortalTeleportationTest`, `ClientFeatureTest`, a part of `LabyrinthTest` and `PortalArrivalTest` | a part of `PortalRenderingTest` |
 | Presence Footsteps and Sound Physics Remastered | `CrossPortalSoundTest`, a part of `SeamlessnessTest` | not tested |
-| LambDynamicLights, also with Sodium | the scenes of `SmoothnessTest` with moving lights | not tested |
+| LambDynamicLights, also with Sodium | the scenes of `SmoothnessTest` and `CaveTest` with moving lights | not tested |
 | Footprint Particle | `ParticleTest` | not tested |
 | Gravity Changer | `GravityChangerTest`, `PortalTeleportationTest` | not tested |
 

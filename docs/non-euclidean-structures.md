@@ -27,7 +27,8 @@ If the destination is inside the saved box and in the same dimension, it moves w
 
 ## Make the portals unnoticeable
 
-- **Do not rotate the view.** Prefer portals that only move the player. The game shades the sides of blocks differently for north, east, up and so on, so the brightness of a wall changes in a rotated portal. Build the hidden part in the direction in which it is seen.
+- **Prefer portals that do not rotate the view.** The game shades the sides of blocks differently for north, east, up and so on. The mod keeps the shading in a rotated portal, and the shading slowly returns to normal after going through. But the sun, the clouds and the textures of some blocks still show that the direction has changed.
+- **Use as many portals as you need.** Portals that are hidden by full opaque blocks are not rendered. Leaves, glass and stairs do not hide a portal. In a labyrinth, walls that are one block thick are enough.
 - **Keep the same render distance in portals.** Below 50 frames per second on average, or if there is little memory left, the mod shows less terrain through portals, so the horizon may change. To avoid it, disable the option `enableClientPerformanceAdjustment` in the configuration of the mod.
 - **Choose the direction of the portal.** With a portal that only works in one direction, light comes from the destination to the side from which players look through the portal. The destination stays as it is: it doesn't receive light and nothing there tells that there is a portal. With a portal that works in both directions, light and particles go through in both directions. A portal can also be exactly on a wall.
 - **Use the same blocks at both ends.** A portal that is created by a command goes through the middle of blocks. Then each block that it cuts consists of two halves, one from each side. They are two real blocks: when a player breaks the first one, the other half remains. To avoid that, put the portal exactly between two blocks.
@@ -42,7 +43,7 @@ A portal that is exactly on the surface of a block is displayed without flickeri
 ## What still reveals a portal
 
 - The coordinates on the F3 screen, maps, compasses and the locator bar.
-- Shading in rotated portals and the colors of light in other dimensions, as described above.
+- The direction of the sun and the clouds after a rotated portal, and the colors of light in other dimensions, as described above.
 - Light through portals is only displayed. Monsters and plants still use the real light level of their side.
 - The glowing outline of entities is not visible through a portal.
 - Voice chat mods use the real positions of the players.
