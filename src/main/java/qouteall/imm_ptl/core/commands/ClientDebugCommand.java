@@ -140,6 +140,20 @@ public class ClientDebugCommand {
             })
         );
         builder = builder.then(ClientCommands
+            .literal("portal_occlusion_culling_enable")
+            .executes(context -> {
+                IPCGlobal.usePortalOcclusionCulling = true;
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("portal_occlusion_culling_disable")
+            .executes(context -> {
+                IPCGlobal.usePortalOcclusionCulling = false;
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
             .literal("advanced_frustum_culling_enable")
             .executes(context -> {
                 IPCGlobal.doUseAdvancedFrustumCulling = true;

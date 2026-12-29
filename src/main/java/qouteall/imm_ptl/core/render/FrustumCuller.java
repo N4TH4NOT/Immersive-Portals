@@ -177,6 +177,15 @@ public class FrustumCuller {
         Portal portal, Vec3 cameraPos
     ) {
         Vec3[] v = getRectPortalFourVerticesCounterClockwise(portal.getThisSideState());
+        PortalOcclusion.VisibleArea visibleArea = PortalOcclusion.getVisibleAreaOfRenderingPortal();
+        if (visibleArea != null && !visibleArea.isEmpty()) {
+            v = new Vec3[]{
+                visibleArea.getPoint(portal, visibleArea.maxW(), visibleArea.minH()),
+                visibleArea.getPoint(portal, visibleArea.maxW(), visibleArea.maxH()),
+                visibleArea.getPoint(portal, visibleArea.minW(), visibleArea.maxH()),
+                visibleArea.getPoint(portal, visibleArea.minW(), visibleArea.minH())
+            };
+        }
         
         // 2  1
         // 3  0

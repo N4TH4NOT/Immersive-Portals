@@ -31,6 +31,8 @@ public class IPCGlobal {
     
     public static boolean useSuperAdvancedFrustumCulling = true;
     public static boolean earlyFrustumCullingPortal = true;
+    /** Don't render the portals or the parts of portals that are hidden by blocks. */
+    public static boolean usePortalOcclusionCulling = true;
     
     /**
      * Fired when client exits world or doing conventional dimension travel (with loading screen).

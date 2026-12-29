@@ -11,4 +11,6 @@ public interface IESodiumWorldRenderer {
     boolean ip_beginFrameIfNeeded();
     
     void ip_onCameraTeleported();
+    
+    void ip_requestGraphUpdate();
 }

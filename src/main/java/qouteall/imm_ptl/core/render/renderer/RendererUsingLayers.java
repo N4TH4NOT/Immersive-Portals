@@ -1,5 +1,8 @@
 package qouteall.imm_ptl.core.render.renderer;
 
+import org.jetbrains.annotations.Nullable;
+import qouteall.imm_ptl.core.render.PortalPreparation;
+import qouteall.imm_ptl.core.render.PortalArrival;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -27,13 +30,57 @@ import java.util.List;
  */
 public class RendererUsingLayers extends PortalRenderer {
     
+    /** What should be rendered in the current view */
+    private record Tasks(List<Portal> portals, @Nullable PortalPreparation.Task preparation) {
+        private boolean isEmpty() {
+            return portals.isEmpty() && preparation == null;
+        }
+    }
+    
+    private @Nullable Tasks currentTasks = null;
+    
+    @Override
+    public boolean hasPortalToRender() {
+        currentTasks = findTasks();
+        return !currentTasks.isEmpty();
+    }
+    
+    private Tasks findTasks() {
+        List<Portal> portals = getPortalsToRender();
+        Vec3 cameraPos = CHelper.getCurrentCameraPos();
+        if (PortalPreparation.isPreparing()) {
+            portals.removeIf(portal -> !PortalPreparation.isUnprepared(portal, cameraPos));
+        }
+        return new Tasks(portals, PortalPreparation.findTask(invisiblePortals, cameraPos));
+    }
+    
     @Override
     public void onBeforeTranslucentRendering(Matrix4f modelView) {
-        List<Portal> portalsToRender = getPortalsToRender();
+        // there are other views in this one
+        Tasks tasks = currentTasks == null ? findTasks() : currentTasks;
+        currentTasks = null;
         
-        if (!portalsToRender.isEmpty()) {
-            renderPortals(portalsToRender, RenderedView.getCurrent());
+        if (!tasks.portals.isEmpty()) {
+            renderPortals(tasks.portals, RenderedView.getCurrent());
         }
+        if (tasks.preparation != null) {
+            prepare(tasks.preparation, RenderedView.getCurrent());
+        }
+    }
+    
+    private void prepare(PortalPreparation.Task task, RenderedView outerView) {
+        if (PortalRendering.getPortalLayer() + 1 > PortalRendering.getMaxPortalLayer()) {
+            return;
+        }
+        PortalRendering.pushPortalLayer(task.portal());
+        PortalPreparation.run(() -> preparePortalContent(task, getInnerTarget(outerView)));
+        PortalRendering.popPortalLayer();
+    }
+    
+    private static RenderTarget getInnerTarget(RenderedView outerView) {
+        RenderTarget outerTarget = outerView.renderTarget();
+        return LayerRenderContext.get(WorldRenderInfo.getRenderingLayer() + 1)
+            .getRenderTarget(outerTarget.width, outerTarget.height);
     }
     
     protected void renderPortals(List<Portal> portalsToRender, RenderedView outerView) {
@@ -76,7 +123,7 @@ public class RendererUsingLayers extends PortalRenderer {
         }
         
         if (PortalRendering.getPortalLayer() + 1 > PortalRendering.getMaxPortalLayer()) {
-            if (!portal.isFuseView() || IPGlobal.maxPortalLayer == 0) {
+            if ((!portal.isFuseView() || IPGlobal.maxPortalLayer == 0) && PortalArrival.isDisplayed(portal)) {
                 ViewAreaRenderer.fillPortalArea(portalArea, Vec3.ZERO);
             }
             return;
@@ -87,9 +134,8 @@ public class RendererUsingLayers extends PortalRenderer {
     
     protected void renderPortalView(PortalArea portalArea) {
         Portal portal = portalArea.portal();
-        RenderTarget outerTarget = portalArea.outerView().renderTarget();
-        RenderTarget innerTarget = LayerRenderContext.get(WorldRenderInfo.getRenderingLayer() + 1)
-            .getRenderTarget(outerTarget.width, outerTarget.height);
+        boolean isDisplayed = PortalArrival.isDisplayed(portal);
+        RenderTarget innerTarget = getInnerTarget(portalArea.outerView());
         
         MutableObject<RenderedView> innerView = new MutableObject<>();
         
@@ -103,7 +149,14 @@ public class RendererUsingLayers extends PortalRenderer {
         PortalRendering.popPortalLayer();
         
         Validate.notNull(innerView.getValue(), "The world inside portal is not rendered");
-        ViewAreaRenderer.drawInnerView(portalArea, innerView.getValue(), portal.isFuseView());
+        if (isDisplayed) {
+            ViewAreaRenderer.drawInnerView(portalArea, innerView.getValue(), portal.isFuseView());
+        }
+    }
+    
+    @Override
+    protected boolean canRenderWithoutDisplaying() {
+        return true;
     }
     
     public static boolean shouldSkipRenderingInsideFuseViewPortal(Portal portal) {

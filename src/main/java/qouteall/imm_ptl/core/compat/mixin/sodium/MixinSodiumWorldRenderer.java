@@ -87,6 +87,13 @@ public class MixinSodiumWorldRenderer implements IESodiumWorldRenderer {
         }
     }
     
+    @Override
+    public void ip_requestGraphUpdate() {
+        if (renderSectionManager != null) {
+            renderSectionManager.markGraphDirty();
+        }
+    }
+    
     @Inject(method = "endFrame", at = @At("RETURN"))
     private void onEndFrame(CallbackInfo ci) {
         ip_isFrameBegun = false;

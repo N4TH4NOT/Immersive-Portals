@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.compat.mixin.sodium;
 
+import qouteall.imm_ptl.core.render.PortalArrival;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -34,6 +36,10 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 
 @Mixin(value = RenderSectionManager.class, remap = false)
 public abstract class MixinSodiumRenderSectionManager implements IESodiumRenderSectionManager {
+    @Shadow
+    @Final
+    private ClientLevel level;
+    
     @Shadow
     private SortedRenderLists renderLists;
     
@@ -170,6 +176,20 @@ public abstract class MixinSodiumRenderSectionManager implements IESodiumRenderS
     private void onProcessChunkBuilds(Viewport viewport, UniformBufferManager uniforms, CallbackInfo ci) {
         SodiumNestedView nestedView = SodiumNestedView.getCurrent();
         if (nestedView != null && nestedView.isWorldRendererShared) {
+            ci.cancel();
+        }
+    }
+    
+    /** The request stays in the section. The section gets found again after updating the graph. */
+    @Inject(
+        method = "submitSectionTask(Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/executor/ChunkJobCollector;Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;ILnet/caffeinemc/mods/sodium/client/render/chunk/compile/estimation/UploadResourceBudget;Z)V",
+        at = @At("HEAD"), cancellable = true
+    )
+    private void onSubmitSectionTask(
+        ChunkJobCollector collector, RenderSection section, int type, UploadResourceBudget uploadBudget,
+        boolean blocking, CallbackInfo ci
+    ) {
+        if (!section.isBuilt() && PortalArrival.isHeldBack(level, section.getPosition().asLong())) {
             ci.cancel();
         }
     }

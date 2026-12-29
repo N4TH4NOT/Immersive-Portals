@@ -1,5 +1,9 @@
 package qouteall.imm_ptl.core.render;
 
+import qouteall.imm_ptl.core.portal.shape.RectangularPortalShape;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.renderer.fog.FogData;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.buffers.Std140SizeCalculator;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -106,45 +110,77 @@ public class ViewAreaRenderer {
      * The area of a portal that is being seen from the outer view.
      *
      * @param flippedVertices The same triangles in the opposite winding order
+     * @param parts           Normally there is one part. {@link PortalArrival}
      */
     public record PortalArea(
         Portal portal,
         RenderedView outerView,
         GpuBufferSlice vertices,
         GpuBufferSlice flippedVertices,
-        int vertexCount
+        int vertexCount,
+        List<PartVertices> parts
     ) {}
+    
+    public record PartVertices(int firstVertex, int vertexCount, float opacity) {}
     
     /**
      * @return null if the portal has no area to render
      */
     public static @Nullable PortalArea createPortalArea(Portal portal, RenderedView outerView) {
-        FloatArrayList vertexPositions = new FloatArrayList();
-        FloatArrayList flippedVertexPositions = new FloatArrayList();
-        
         Vec3 originRelativeToCamera = portal.getOriginPos().subtract(outerView.cameraPos());
         
         boolean needsFlippedVertices = portal instanceof Mirror;
         
         double scale = PortalExtension.get(portal).flickersOnBlocks ? 1 : SURFACE_SCALE;
         
-        portal.renderViewAreaMesh(
+        List<Vec3[]> triangles = new ArrayList<>();
+        PortalOcclusion.VisibleArea visibleArea = PortalOcclusion.getVisibleArea(portal);
+        if (visibleArea != null && portal.getPortalShape() instanceof RectangularPortalShape &&
+            !(portal instanceof Mirror)
+        ) {
+            Vec3 cameraPos = outerView.cameraPos();
+            Vec3 a = visibleArea.getPoint(portal, visibleArea.maxW(), visibleArea.maxH()).subtract(cameraPos);
+            Vec3 b = visibleArea.getPoint(portal, visibleArea.minW(), visibleArea.maxH()).subtract(cameraPos);
+            Vec3 c = visibleArea.getPoint(portal, visibleArea.maxW(), visibleArea.minH()).subtract(cameraPos);
+            Vec3 d = visibleArea.getPoint(portal, visibleArea.minW(), visibleArea.minH()).subtract(cameraPos);
+            triangles.add(new Vec3[]{a, b, c});
+            triangles.add(new Vec3[]{b, d, c});
+        }
+        else portal.renderViewAreaMesh(
             originRelativeToCamera,
-            (p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y, p2z) -> {
-                addVertex(vertexPositions, p0x, p0y, p0z, scale);
-                addVertex(vertexPositions, p1x, p1y, p1z, scale);
-                addVertex(vertexPositions, p2x, p2y, p2z, scale);
-                
-                if (needsFlippedVertices) {
-                    addVertex(flippedVertexPositions, p0x, p0y, p0z, scale);
-                    addVertex(flippedVertexPositions, p2x, p2y, p2z, scale);
-                    addVertex(flippedVertexPositions, p1x, p1y, p1z, scale);
-                }
-            }
+            (p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y, p2z) -> triangles.add(new Vec3[]{
+                new Vec3(p0x, p0y, p0z), new Vec3(p1x, p1y, p1z), new Vec3(p2x, p2y, p2z)
+            })
         );
         
-        if (vertexPositions.isEmpty()) {
+        if (triangles.isEmpty()) {
             return null;
+        }
+        
+        List<PortalArrival.AreaPart> areaParts =
+            PortalArrival.getDisplayedParts(portal, triangles, outerView.cameraPos());
+        if (areaParts == null || areaParts.isEmpty()) {
+            areaParts = List.of(new PortalArrival.AreaPart(triangles, 1));
+        }
+        
+        FloatArrayList vertexPositions = new FloatArrayList();
+        FloatArrayList flippedVertexPositions = new FloatArrayList();
+        List<PartVertices> parts = new ArrayList<>();
+        for (PortalArrival.AreaPart areaPart : areaParts) {
+            parts.add(new PartVertices(
+                vertexPositions.size() / 3, areaPart.triangles().size() * 3, areaPart.opacity()
+            ));
+            for (Vec3[] triangle : areaPart.triangles()) {
+                addVertex(vertexPositions, triangle[0], scale);
+                addVertex(vertexPositions, triangle[1], scale);
+                addVertex(vertexPositions, triangle[2], scale);
+                
+                if (needsFlippedVertices) {
+                    addVertex(flippedVertexPositions, triangle[0], scale);
+                    addVertex(flippedVertexPositions, triangle[2], scale);
+                    addVertex(flippedVertexPositions, triangle[1], scale);
+                }
+            }
         }
         
         GpuBufferSlice vertices = uploadVertices(vertexPositions);
@@ -152,14 +188,15 @@ public class ViewAreaRenderer {
             portal, outerView,
             vertices,
             needsFlippedVertices ? uploadVertices(flippedVertexPositions) : vertices,
-            vertexPositions.size() / 3
+            vertexPositions.size() / 3,
+            parts
         );
     }
     
-    private static void addVertex(FloatArrayList list, double x, double y, double z, double scale) {
-        list.add((float) (x * scale));
-        list.add((float) (y * scale));
-        list.add((float) (z * scale));
+    private static void addVertex(FloatArrayList list, Vec3 pos, double scale) {
+        list.add((float) (pos.x * scale));
+        list.add((float) (pos.y * scale));
+        list.add((float) (pos.z * scale));
     }
     
     private static GpuBufferSlice uploadVertices(FloatArrayList vertexPositions) {
@@ -182,7 +219,7 @@ public class ViewAreaRenderer {
         );
         
         try (RenderPass renderPass = createRenderPass("Portal area", outerView.renderTarget())) {
-            draw(renderPass, MyRenderHelper.PORTAL_AREA, uniform, portalArea.vertices(), portalArea.vertexCount());
+            draw(renderPass, MyRenderHelper.PORTAL_AREA, uniform, portalArea.vertices(), 0, portalArea.vertexCount());
         }
     }
     
@@ -223,7 +260,7 @@ public class ViewAreaRenderer {
                 isFuseView ? MyRenderHelper.PORTAL_AREA_MASK_FUSE_VIEW : MyRenderHelper.PORTAL_AREA_MASK,
                 uniform,
                 flips ? portalArea.flippedVertices() : portalArea.vertices(),
-                portalArea.vertexCount()
+                0, portalArea.vertexCount()
             );
         }
     }
@@ -244,9 +281,14 @@ public class ViewAreaRenderer {
             depthTransformation.scale(-1, 1, 1);
         }
         
-        GpuBufferSlice uniform = uploadUniform(
-            outerView, depthTransformation, new Vector4f(), false, flips
-        );
+        // same as the sections that were just built
+        FogData fogData = client.gameRenderer.gameRenderState.levelRenderState.cameraRenderState.fogData;
+        Vector4f fogColor = new Vector4f(fogData.color);
+        List<GpuBufferSlice> uniforms = new ArrayList<>();
+        for (PartVertices part : portalArea.parts()) {
+            fogColor.w = 1 - part.opacity();
+            uniforms.add(uploadUniform(outerView, depthTransformation, fogColor, false, flips));
+        }
         
         GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         
@@ -255,12 +297,15 @@ public class ViewAreaRenderer {
             if (isFuseView) {
                 renderPass.setUniform("InDepthSampler", innerTarget.getDepthTextureView(), sampler);
             }
-            draw(
-                renderPass,
-                isFuseView ?
-                    MyRenderHelper.PORTAL_DRAW_FB_IN_AREA_FUSE_VIEW : MyRenderHelper.PORTAL_DRAW_FB_IN_AREA,
-                uniform, portalArea.vertices(), portalArea.vertexCount()
-            );
+            for (int i = 0; i < uniforms.size(); i++) {
+                PartVertices part = portalArea.parts().get(i);
+                draw(
+                    renderPass,
+                    isFuseView ?
+                        MyRenderHelper.PORTAL_DRAW_FB_IN_AREA_FUSE_VIEW : MyRenderHelper.PORTAL_DRAW_FB_IN_AREA,
+                    uniforms.get(i), portalArea.vertices(), part.firstVertex(), part.vertexCount()
+                );
+            }
         }
     }
     
@@ -273,12 +318,12 @@ public class ViewAreaRenderer {
     
     private static void draw(
         RenderPass renderPass, RenderPipeline pipeline,
-        GpuBufferSlice uniform, GpuBufferSlice vertices, int vertexCount
+        GpuBufferSlice uniform, GpuBufferSlice vertices, int firstVertex, int vertexCount
     ) {
         renderPass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, renderPass.activeSubpass()));
         renderPass.setUniform("PortalArea", uniform);
         renderPass.setVertexBuffer(0, vertices);
-        renderPass.draw(vertexCount, 1, 0, 0);
+        renderPass.draw(vertexCount, 1, firstVertex, 0);
     }
     
     /**

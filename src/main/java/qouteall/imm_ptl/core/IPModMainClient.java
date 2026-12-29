@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core;
 
+import qouteall.imm_ptl.core.render.PortalOcclusion;
+import qouteall.imm_ptl.core.render.PortalArrival;
 import qouteall.imm_ptl.core.render.CrossPortalViewRendering;
 import qouteall.imm_ptl.core.teleportation.ClientEntityCrossing;
 import qouteall.imm_ptl.core.teleportation.CrossPortalSound;
@@ -124,6 +126,8 @@ public class IPModMainClient {
         VisibleSectionDiscovery.init();
         
         DestinationPreparation.init();
+        PortalArrival.init();
+        PortalOcclusion.init();
         
         PortalLighting.init();
         

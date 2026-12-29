@@ -12,6 +12,7 @@ import org.apache.commons.lang3.Validate;
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.joml.Matrix4f;
 import org.jetbrains.annotations.Nullable;
+import qouteall.imm_ptl.core.render.PortalArrival;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.MyGameRenderer;
@@ -97,7 +98,9 @@ public class IrisPortalRenderer extends RendererUsingLayers {
         
         Validate.notNull(innerView.get(), "The world inside portal is not rendered");
         // The view inside the portal is a finished picture, so it cannot be fused with the outer view.
-        ViewAreaRenderer.drawInnerView(portalArea, innerView.get(), false);
+        if (PortalArrival.isDisplayed(portal)) {
+            ViewAreaRenderer.drawInnerView(portalArea, innerView.get(), false);
+        }
     }
     
     /**

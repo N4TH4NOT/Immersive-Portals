@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.mixin.client.render.lighting;
 
+import qouteall.imm_ptl.core.render.PortalOcclusion;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -43,6 +44,7 @@ public abstract class MixinClientLevel_Light implements IEPortalLitLevel, BlockA
     @Inject(method = "setBlocksDirty", at = @At("HEAD"))
     private void onSetBlocksDirty(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
         PortalLighting.onBlockChanged((ClientLevel) (Object) this, pos);
+        PortalOcclusion.onBlockChanged((ClientLevel) (Object) this, pos, newState);
     }
     
     @Inject(method = "setSectionDirtyWithNeighbors", at = @At("HEAD"))

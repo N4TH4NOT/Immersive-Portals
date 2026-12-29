@@ -1,5 +1,9 @@
 package qouteall.imm_ptl.core.render.renderer;
 
+import java.util.ArrayList;
+import qouteall.imm_ptl.core.render.PortalPreparation;
+import qouteall.imm_ptl.core.render.PortalOcclusion;
+import qouteall.imm_ptl.core.render.PortalArrival;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.fabricmc.fabric.api.event.Event;
@@ -85,7 +89,11 @@ public abstract class PortalRenderer {
     // this will NOT be called when rendering portal
     public abstract void finishRendering();
     
+    /** The portals that are in the reach of the last view but not visible in it */
+    protected final List<Portal> invisiblePortals = new ArrayList<>();
+    
     protected List<Portal> getPortalsToRender() {
+        invisiblePortals.clear();
         Frustum frustum = client.gameRenderer.gameRenderState
             .levelRenderState.cameraRenderState.cullFrustum;
         
@@ -115,7 +123,7 @@ public abstract class PortalRenderer {
         return renderables;
     }
     
-    private static boolean shouldSkipRenderingPortal(Portal portal, Frustum frustum) {
+    private boolean shouldSkipRenderingPortal(Portal portal, Frustum frustum) {
         if (!portal.isPortalValid()) {
             return true;
         }
@@ -152,6 +160,7 @@ public abstract class PortalRenderer {
             // frustum culling does not work when portal is very close
             if (distance > 0.1) {
                 if (!frustum.isVisible(portal.getThinBoundingBox())) {
+                    invisiblePortals.add(portal);
                     return true;
                 }
             }
@@ -166,6 +175,18 @@ public abstract class PortalRenderer {
             return true;
         }
         
+        if (PortalOcclusion.updateAndCheckHidden(portal, client.level, cameraPos)) {
+            PortalArrival.onHidden(portal);
+            invisiblePortals.add(portal);
+            return true;
+        }
+        
+        PortalArrival.update(portal, cameraPos, frustum, canRenderWithoutDisplaying());
+        return !canRenderWithoutDisplaying() && !PortalArrival.isDisplayed(portal);
+    }
+    
+    /** {@link PortalArrival} */
+    protected boolean canRenderWithoutDisplaying() {
         return false;
     }
     
@@ -193,7 +214,24 @@ public abstract class PortalRenderer {
      * @param beforeLevelRendering {@link MyGameRenderer#renderWorldNew}
      */
     protected final void renderPortalContent(
-        Portal portal, RenderTarget renderTarget, Runnable beforeLevelRendering
+        Portal portal, RenderTarget renderTarget, @Nullable Runnable beforeLevelRendering
+    ) {
+        renderPortalContent(
+            portal, renderTarget, beforeLevelRendering, PortalRendering.getRenderingCameraPos(),
+            portal.getAdditionalCameraTransformation(), false
+        );
+    }
+    
+    /** {@link PortalPreparation} */
+    protected final void preparePortalContent(PortalPreparation.Task task, RenderTarget renderTarget) {
+        renderPortalContent(
+            task.portal(), renderTarget, null, task.getCameraPosInPortal(), task.getViewRotation(), true
+        );
+    }
+    
+    private void renderPortalContent(
+        Portal portal, RenderTarget renderTarget, @Nullable Runnable beforeLevelRendering,
+        Vec3 cameraPos, @Nullable Matrix4f cameraTransformation, boolean overwriteCameraTransformation
     ) {
         if (PortalRendering.getPortalLayer() > PortalRendering.getMaxPortalLayer()) {
             return;
@@ -208,9 +246,9 @@ public abstract class PortalRenderer {
         invokeWorldRendering(
             new WorldRenderInfo.Builder()
                 .setWorld(newWorld)
-                .setCameraPos(PortalRendering.getRenderingCameraPos())
-                .setCameraTransformation(portal.getAdditionalCameraTransformation())
-                .setOverwriteCameraTransformation(false)
+                .setCameraPos(cameraPos)
+                .setCameraTransformation(cameraTransformation)
+                .setOverwriteCameraTransformation(overwriteCameraTransformation)
                 .setDescription(portal.getDiscriminator())
                 .setRenderDistance(renderDistance)
                 .setDoRenderHand(false)

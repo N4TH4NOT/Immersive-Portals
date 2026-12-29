@@ -61,6 +61,11 @@ public class SodiumInterface {
         
         }
         
+        /** Some sections that were not allowed to be built before can be built now. */
+        public void onSectionsReleased(LevelRenderer worldRenderer) {
+        
+        }
+        
         public void onClientChunkUnloaded(ClientLevel world, int chunkX, int chunkZ) {
         
         }
@@ -103,6 +108,11 @@ public class SodiumInterface {
         @Override
         public void markSpriteActive(TextureAtlasSprite sprite) {
             SpriteUtil.INSTANCE.markSpriteActive(sprite);
+        }
+        
+        @Override
+        public void onSectionsReleased(LevelRenderer worldRenderer) {
+            ((IESodiumWorldRenderer) SodiumNestedView.getSodiumWorldRenderer(worldRenderer)).ip_requestGraphUpdate();
         }
         
         @Override

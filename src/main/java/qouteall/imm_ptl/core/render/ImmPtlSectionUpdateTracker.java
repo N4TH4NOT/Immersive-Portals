@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.render;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.SectionUpdateTracker;
@@ -39,6 +40,12 @@ public class ImmPtlSectionUpdateTracker extends SectionUpdateTracker {
     @Override
     public void repositionCamera(SectionPos cameraSectionPos) {
         // the sections are not related to the camera position
+    }
+    
+    /** It's only used for the sections that are not displayed yet. */
+    @Override
+    public boolean hasAllNeighbors(ClientLevel level, long sectionNode) {
+        return !PortalArrival.isHeldBack(level, sectionNode) && super.hasAllNeighbors(level, sectionNode);
     }
     
     @Override

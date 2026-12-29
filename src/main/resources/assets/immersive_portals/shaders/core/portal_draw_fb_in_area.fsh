@@ -32,5 +32,6 @@ void main() {
     gl_FragDepth = portal_area_depth(clipPosition, gl_FragCoord.z);
     #endif
 
-    fragColor = vec4(texelFetch(InSampler, samplePosition, 0).rgb, 1.0);
+    vec3 color = texelFetch(InSampler, samplePosition, 0).rgb;
+    fragColor = vec4(mix(color, AreaColor.rgb, AreaColor.a), 1.0);
 }
