@@ -57,7 +57,9 @@ public class PortalEntityInteractionTest implements FabricClientGameTest {
             helper.screenshot("entity_interaction_villager");
             context.runOnClient(client -> {
                 if (!(client.hitResult instanceof EntityHitResult hitResult && hitResult.getEntity() instanceof Villager)) {
-                    throw new AssertionError("The villager is not targeted: " + client.hitResult);
+                    throw new AssertionError("The villager is not targeted: %s at %s".formatted(
+                        client.hitResult.getType(), client.hitResult.getLocation()
+                    ));
                 }
             });
             context.getInput().pressKey(options -> options.keyAttack);

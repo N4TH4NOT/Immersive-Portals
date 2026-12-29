@@ -3,10 +3,15 @@ package qouteall.imm_ptl.test.client;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
@@ -16,6 +21,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
@@ -27,9 +33,11 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 
 import static qouteall.imm_ptl.test.TestPortals.fill;
 import static qouteall.imm_ptl.test.TestPortals.spawnPortal;
@@ -57,11 +65,26 @@ public class CaveTest implements FabricClientGameTest {
             this.context = context;
             helper.command("gamerule spawn_mobs false");
             helper.command("gamemode spectator @a");
+            // it slowly follows the light
+            context.runOnClient(client -> client.options.vignette().set(false));
+            // otherwise the portals show less terrain after something slowed down the game, such as reloading
+            context.runOnClient(client -> IPGlobal.enableClientPerformanceAdjustment = false);
             for (double plane : new double[]{0, 0.5}) {
                 String suffix = plane == 0 ? "_between_blocks" : "_in_blocks";
                 helper.scene("same_caves" + suffix, x -> testSameCaves(x, plane, suffix));
-                helper.scene("different_blocks" + suffix, x -> testDifferentBlocks(x, plane, suffix));
+                helper.scene("different_blocks" + suffix, x -> testDifferentBlocks(x, plane, suffix, false));
+                if (plane == 0) {
+                    helper.scene("frame", x -> testFrame(x, false));
+                    helper.scene("one_way_frame", x -> testFrame(x, true));
+                    if (FabricLoader.getInstance().isModLoaded("lambdynlights")) {
+                        helper.scene("one_way_dynamic_light", this::testDynamicLight);
+                    }
+                }
+                helper.scene("touching_block" + suffix, x -> testTouchingBlock(x, plane, suffix, false));
+                helper.scene("one_way_touching_block" + suffix, x -> testTouchingBlock(x, plane, "_one_way" + suffix, true));
+                helper.scene("one_way_different_blocks" + suffix, x -> testDifferentBlocks(x, plane, "_one_way" + suffix, true));
                 helper.scene("different_light" + suffix, x -> testDifferentLight(x, plane, suffix));
+                helper.scene("one_way" + suffix, x -> testOneWay(x, plane, suffix));
             }
         }
         if (!errors.isEmpty()) {
@@ -95,6 +118,13 @@ public class CaveTest implements FabricClientGameTest {
             Level.OVERWORLD, new Vec3(x + DISTANCE + 0.5, GROUND + HEIGHT / 2.0, plane), p -> {}
         );
         PortalManipulation.completeBiWayBiFacedPortal(portal, p -> {}, p -> {}, Portal.ENTITY_TYPE);
+    }
+    
+    private static void connectOneWay(ServerLevel level, int x, double plane) {
+        spawnPortal(
+            level, new Vec3(x + 0.5, GROUND + HEIGHT / 2.0, plane), WIDTH, HEIGHT,
+            Level.OVERWORLD, new Vec3(x + DISTANCE + 0.5, GROUND + HEIGHT / 2.0, plane), p -> {}
+        );
     }
     
     private record Pose(Vec3 eyePos, float yaw, float pitch) {}
@@ -151,12 +181,19 @@ public class CaveTest implements FabricClientGameTest {
     }
     
     private List<BufferedImage> takePictures(int x, String name) {
+        return takePictures(x, name, new float[][]{
+            {0, 0, 4, 180, 10}, {1.2F, 0, 2, 150, 25}, {-1, 0, -4, 0, 5}, {0, 0, 1.6F, 200, 40}
+        });
+    }
+    
+    private List<BufferedImage> takePictures(int x, String name, float[][] views) {
         List<BufferedImage> result = new ArrayList<>();
-        float[][] views = {{0, 0, 4, 180, 10}, {1.2F, 0, 2, 150, 25}, {-1, 0, -4, 0, 5}, {0, 0, 1.6F, 200, 40}};
         for (float[] view : views) {
             helper.movePlayer(x + 0.5 + view[0], GROUND + view[1], view[2], view[3], view[4]);
             context.waitTicks(5);
             helper.waitForRendering();
+            context.runOnClient(client -> client.gui.toastManager().clear());
+            context.waitTick();
             result.add(helper.screenshot(name));
         }
         return result;
@@ -254,6 +291,268 @@ public class CaveTest implements FabricClientGameTest {
         });
     }
     
+    /** The portal is in a wall. The shadow at the bottom of the wall should look the same as with a real hole. */
+    private void testFrame(int x, boolean isOneWay) {
+        String suffix = isOneWay ? "_one_way" : "";
+        int reference = x + REFERENCE_DISTANCE;
+        helper.onServer(server -> {
+            ServerLevel level = server.overworld();
+            for (int centerX : new int[]{x, x + DISTANCE, reference}) {
+                fill(level, new BlockPos(centerX - 6, GROUND - 1, -8), new BlockPos(centerX + 6, GROUND - 1, 8), Blocks.CONCRETE.white());
+                int z = centerX == x + DISTANCE ? 0 : -1;
+                fill(level, new BlockPos(centerX - 3, GROUND, z), new BlockPos(centerX + 3, GROUND + 4, z), Blocks.CONCRETE.red());
+            }
+            fill(level, new BlockPos(reference - 1, GROUND, -1), new BlockPos(reference + 1, GROUND + 2, -1), Blocks.AIR);
+            Portal portal = spawnPortal(
+                level, new Vec3(x + 0.5, GROUND + 1.5, 0), 3, 3,
+                Level.OVERWORLD, new Vec3(x + DISTANCE + 0.5, GROUND + 1.5, 0), p -> {}
+            );
+            if (!isOneWay) {
+                PortalManipulation.completeBiWayPortal(portal, Portal.ENTITY_TYPE);
+            }
+        });
+        context.waitTicks(30);
+        // above that there is the portal, and the real hole has a depth
+        double top = 0.6;
+        float[][] views = {{0, 0, 4, 180, 15}};
+        BufferedImage expected = takePictures(reference, "frame_expected" + suffix, views).getFirst();
+        BufferedImage actual = takePictures(x, "frame" + suffix, views).getFirst();
+        int y = (int) (expected.getHeight() * top);
+        double difference = getDifference(
+            expected.getSubimage(0, y, expected.getWidth(), expected.getHeight() - y),
+            actual.getSubimage(0, y, actual.getWidth(), actual.getHeight() - y)
+        );
+        LOGGER.info("frame{}: the floor differs in {} %", suffix, difference * 100);
+        if (difference > 0.0005) {
+            errors.add("frame%s: the shadow in front of the portal differs in %.2f %%".formatted(suffix, difference * 100));
+        }
+    }
+    
+    /** Through a one-way portal, light only comes to the side of the player. */
+    private void testDynamicLight(int x) {
+        helper.command("time set midnight");
+        helper.onServer(server -> {
+            ServerLevel level = server.overworld();
+            for (int centerX : new int[]{x, x + DISTANCE}) {
+                fill(level, new BlockPos(centerX - 6, GROUND - 1, -8), new BlockPos(centerX + 6, GROUND - 1, 8), Blocks.CONCRETE.white());
+            }
+            connectOneWay(level, x, 0);
+        });
+        context.waitTicks(30);
+        // the camera is at z = 4, and the item is on the other side of the portal
+        float[][] nearViews = {{0, 0, 4, 180, 60}};
+        float[][] farViews = {{0, 0, -4, 0, 60}};
+        BufferedImage nearDark = takePictures(x, "dynamic_light_near", nearViews).getFirst();
+        dropTorch(new Vec3(x + DISTANCE + 0.5, GROUND, -1));
+        double near = getDifference(nearDark, takePictures(x, "dynamic_light_near", nearViews).getFirst());
+        helper.command("kill @e[type=item]");
+        context.waitTicks(10);
+        BufferedImage farDark = takePictures(x + DISTANCE, "dynamic_light_far", farViews).getFirst();
+        dropTorch(new Vec3(x + 0.5, GROUND, 1));
+        double far = getDifference(farDark, takePictures(x + DISTANCE, "dynamic_light_far", farViews).getFirst());
+        helper.command("kill @e[type=item]");
+        helper.command("time set noon");
+        LOGGER.info("dynamic light: {} % changed near the player, {} % at the destination", near * 100, far * 100);
+        if (near < 0.2 || far > 0) {
+            errors.add("The dynamic light goes in the wrong direction: %s near the player, %s at the destination".formatted(near, far));
+        }
+    }
+    
+    private void dropTorch(Vec3 pos) {
+        helper.onServer(server -> {
+            ItemEntity item = new ItemEntity(server.overworld(), pos.x, pos.y, pos.z, new ItemStack(Items.TORCH), 0, 0, 0);
+            item.setNeverPickUp();
+            server.overworld().addFreshEntity(item);
+        });
+        context.waitTicks(20);
+    }
+    
+    /** The player uses the side of a block that touches the portal from the other side. */
+    private void testTouchingBlock(int x, double plane, String suffix, boolean isOneWay) {
+        int touchingZ = plane == 0 ? -1 : 0;
+        BlockPos touching = new BlockPos(x + DISTANCE, GROUND + 1, touchingZ);
+        BlockPos inFront = new BlockPos(x, GROUND + 1, 0);
+        int reference = x + REFERENCE_DISTANCE;
+        helper.onServer(server -> {
+            ServerLevel level = server.overworld();
+            for (int centerX : new int[]{x, x + DISTANCE, reference}) {
+                buildCave(level, centerX, 5);
+                fill(level, new BlockPos(centerX - 2, GROUND, -4), new BlockPos(centerX + 2, GROUND + 3, 4), Blocks.AIR);
+                fill(level, new BlockPos(centerX - 2, GROUND - 1, -4), new BlockPos(centerX + 2, GROUND - 1, 4), Blocks.SMOOTH_STONE);
+            }
+            level.setBlockAndUpdate(touching, Blocks.SMOOTH_STONE.defaultBlockState());
+            level.setBlockAndUpdate(new BlockPos(reference, GROUND + 1, touchingZ), Blocks.SMOOTH_STONE.defaultBlockState());
+            if (isOneWay) {
+                connectOneWay(level, x, plane);
+            }
+            else {
+                connect(level, x, plane);
+            }
+        });
+        helper.command("gamemode creative @a");
+        helper.command("item replace entity @p weapon.mainhand with minecraft:air");
+        context.waitTicks(10);
+        context.runOnClient(client -> {
+            // makes it easy to recognize if the outline is missing
+            client.options.highContrastBlockOutline().set(true);
+            client.level.destroyBlockProgress(-1, touching, 5);
+            client.level.destroyBlockProgress(-2, new BlockPos(reference, GROUND + 1, touchingZ), 5);
+        });
+        float[][] views = {{0.3F, 0, 3.6F, 178, 8}, {1.2F, 0, 3, 155, 8}};
+        List<BufferedImage> expected = takePictures(reference, "outline_expected" + suffix, views);
+        List<BufferedImage> actual = takePictures(x, "outline" + suffix, views);
+        for (int i = 0; i < views.length; i++) {
+            int expectedPixels = countOutlinePixels(expected.get(i));
+            int actualPixels = countOutlinePixels(actual.get(i));
+            LOGGER.info("touching_block{}: {} pixels of the outline, {} without portal", suffix, actualPixels, expectedPixels);
+            // only a half of the block is visible if the portal cuts through it
+            if (expectedPixels == 0 || actualPixels < expectedPixels * (plane == 0 ? 0.9 : 0.65)) {
+                errors.add("touching_block%s: the outline is not completely visible in picture %s".formatted(suffix, i));
+            }
+        }
+        if (plane == 0) {
+            // otherwise the front of the block is not in the same place
+            for (int i = 0; i < views.length; i++) {
+                double difference = getDifference(expected.get(i), actual.get(i));
+                LOGGER.info("touching_block{}: picture {} differs in {} %", suffix, i, difference * 100);
+                if (difference > 0.002) {
+                    errors.add("touching_block%s: the outline differs in %.2f %%".formatted(suffix, difference * 100));
+                }
+            }
+        }
+        
+        helper.movePlayer(x + 0.8, GROUND, 3.6, 178, 8);
+        helper.command("item replace entity @p weapon.mainhand with minecraft:gold_block");
+        context.waitTicks(5);
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(10);
+        helper.screenshot("placed" + suffix);
+        expectBlocks("placed" + suffix, inFront, Blocks.GOLD_BLOCK, touching.south(), Blocks.AIR);
+        
+        // the block itself can still be used
+        helper.onServer(server -> {
+            server.overworld().setBlockAndUpdate(inFront, Blocks.AIR.defaultBlockState());
+            server.overworld().setBlockAndUpdate(touching, Blocks.BARREL.defaultBlockState());
+        });
+        context.waitTicks(5);
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(10);
+        boolean isOpen = context.computeOnClient(client -> {
+            boolean result = client.gui.screen() instanceof ContainerScreen;
+            client.player.closeContainer();
+            return result;
+        });
+        if (!isOpen) {
+            errors.add("touching_block%s: the barrel did not open".formatted(suffix));
+        }
+        expectBlocks("barrel" + suffix, inFront, Blocks.AIR, touching, Blocks.BARREL);
+        helper.command("item replace entity @p weapon.mainhand with minecraft:air");
+        helper.command("gamemode spectator @a");
+    }
+    
+    /** The outline with high contrast is cyan. */
+    private static int countOutlinePixels(BufferedImage image) {
+        int count = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int rgb = image.getRGB(x, y);
+                if ((rgb & 255) > 180 && (rgb >> 8 & 255) > 200 && (rgb >> 16 & 255) < 130) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+    
+    private void expectBlocks(String name, BlockPos pos, Block block, BlockPos otherPos, Block otherBlock) {
+        String onServer = helper.server.computeOnServer(server -> describe(server.overworld(), pos, otherPos));
+        String onClient = context.computeOnClient(client -> describe(client.level, pos, otherPos));
+        String expected = block + ", " + otherBlock;
+        LOGGER.info("{}: {} on server, {} on client", name, onServer, onClient);
+        if (!expected.equals(onServer) || !expected.equals(onClient)) {
+            errors.add("%s: expected %s but found %s on server and %s on client"
+                .formatted(name, expected, onServer, onClient));
+        }
+    }
+    
+    private static String describe(Level level, BlockPos pos, BlockPos otherPos) {
+        return level.getBlockState(pos).getBlock() + ", " + level.getBlockState(otherPos).getBlock();
+    }
+    
+    private static final int REFERENCE_DISTANCE = 64;
+    
+    /**
+     * A dark cave with one portal that only leads out to a bright place.
+     * It should look the same as a cave that really opens to that place.
+     */
+    private void testOneWay(int x, double plane, String suffix) {
+        int reference = x + REFERENCE_DISTANCE;
+        helper.onServer(server -> {
+            ServerLevel level = server.overworld();
+            for (int centerX : new int[]{x, x + DISTANCE, reference}) {
+                buildCave(level, centerX, 12);
+                // the back of the cave is closed
+                fill(level, new BlockPos(centerX - 8, GROUND - 3, 9), new BlockPos(centerX + 8, GROUND + 9, 12), Blocks.SMOOTH_STONE);
+                fill(level, new BlockPos(centerX - 8, GROUND, -24), new BlockPos(centerX + 8, GROUND + 9, -4), Blocks.AIR);
+                // something that touches the portal
+                int z = plane == 0 ? -1 : 0;
+                fill(level, new BlockPos(centerX - 1, GROUND, z), new BlockPos(centerX - 1, GROUND + 1, z), Blocks.SMOOTH_STONE);
+            }
+            // the places that are not visible
+            fill(level, new BlockPos(x - 8, GROUND - 3, -24), new BlockPos(x + 8, GROUND + 9, -1), Blocks.SMOOTH_STONE);
+            fill(level, new BlockPos(x + DISTANCE - 8, GROUND - 3, 1), new BlockPos(x + DISTANCE + 8, GROUND + 9, 12), Blocks.SMOOTH_STONE);
+            if (plane == 0) {
+                fill(level, new BlockPos(x + DISTANCE - 8, GROUND - 3, 0), new BlockPos(x + DISTANCE + 8, GROUND + 9, 0), Blocks.SMOOTH_STONE);
+            }
+        });
+        float[][] outsideViews = {{0, 0, -5, 0, 10}, {1.5F, 0, -2.5F, 30, 30}, {0, 0, -1.2F, 180, 40}, {0, 0, -1.5F, 90, 40}};
+        List<BufferedImage> outside = takePictures(x + DISTANCE, "one_way_outside_expected" + suffix, outsideViews);
+        helper.onServer(server -> connectOneWay(server.overworld(), x, plane));
+        context.waitTicks(30);
+        List<BufferedImage> outsideWithPortal = takePictures(x + DISTANCE, "one_way_outside" + suffix, outsideViews);
+        for (int i = 0; i < outsideViews.length; i++) {
+            double difference = getDifference(outside.get(i), outsideWithPortal.get(i));
+            LOGGER.info("one_way{}: picture {} from outside differs in {} %", suffix, i, difference * 100);
+            if (difference > 0.0002) {
+                errors.add("one_way%s: the portal is recognizable from outside, picture %s differs in %.2f %%"
+                    .formatted(suffix, i, difference * 100));
+            }
+        }
+        float[][] views = {{0, 0, 4, 180, 10}, {1.2F, 0, 2, 150, 25}, {-0.5F, 0, 3, 180, 25}, {0, 0, 1.6F, 200, 40}, {0, 0, 7, 180, 0}};
+        List<BufferedImage> expected = takePictures(reference, "one_way_expected" + suffix, views);
+        List<BufferedImage> actual = takePictures(x, "one_way" + suffix, views);
+        if (plane == 0) {
+            // the textures are in other places of the atlas after reloading
+            CompletableFuture<Void> reloading = context.computeOnClient(Minecraft::reloadResourcePacks);
+            context.waitFor(client -> reloading.isDone() && client.gui.overlay() == null, 1200);
+            BufferedImage reloaded = takePictures(x, "one_way_reloaded" + suffix, new float[][]{views[0]}).getFirst();
+            double difference = getDifference(expected.getFirst(), reloaded);
+            LOGGER.info("one_way{}: after reloading it differs in {} %", suffix, difference * 100);
+            if (difference > 0.002) {
+                errors.add("one_way%s: after reloading it differs in %.2f %%".formatted(suffix, difference * 100));
+            }
+        }
+        for (int i = 0; i < views.length; i++) {
+            double difference = getDifference(expected.get(i), actual.get(i));
+            LOGGER.info("one_way{}: picture {} differs in {} %", suffix, i, difference * 100);
+            if (difference > 0.002) {
+                errors.add("one_way%s: picture %s differs in %.2f %%".formatted(suffix, i, difference * 100));
+            }
+        }
+        context.runOnClient(client -> {
+            for (int y = 0; y < HEIGHT; y++) {
+                StringBuilder line = new StringBuilder();
+                for (int z = 6; z >= -5; z--) {
+                    int sideX = z >= 0 ? x : x + DISTANCE;
+                    line.append(" %s/%s".formatted(
+                        getLight(client.level, new BlockPos(reference + 1, GROUND + y, z)),
+                        getLight(client.level, new BlockPos(sideX + 1, GROUND + y, z))));
+                }
+                LOGGER.info("one_way{}: light at height {} (expected/actual):{}", suffix, y, line);
+            }
+        });
+    }
+    
     /** @return -1 if there is a block */
     private static int getLight(ClientLevel level, BlockPos pos) {
         return level.getBlockState(pos).isAir() ? level.getBrightness(LightLayer.SKY, pos) : -1;
@@ -264,7 +563,7 @@ public class CaveTest implements FabricClientGameTest {
     );
     
     /** The player should point at the block that is visible, also if the blocks at both sides of the portal don't fit. */
-    private void testDifferentBlocks(int x, double plane, String suffix) {
+    private void testDifferentBlocks(int x, double plane, String suffix, boolean isOneWay) {
         helper.onServer(server -> {
             ServerLevel level = server.overworld();
             Random random = new Random(3);
@@ -295,9 +594,17 @@ public class CaveTest implements FabricClientGameTest {
             {0, 0.6F, -1.7F, 0, 50}, {0.9F, 0, -2.1F, 10, -30}
         };
         int withoutPortal = countWrongTargets(x, plane, suffix + "_without_portal", views);
-        helper.onServer(server -> connect(server.overworld(), x, plane));
-        context.waitTicks(20);
-        int errorCount = countWrongTargets(x, plane, suffix, views);
+        helper.onServer(server -> {
+            if (isOneWay) {
+                connectOneWay(server.overworld(), x, plane);
+            }
+            else {
+                connect(server.overworld(), x, plane);
+            }
+        });
+        context.waitTicks(30);
+        // the first half of the views is in front of the portal that leads to the other cave
+        int errorCount = countWrongTargets(x, plane, suffix, isOneWay ? Arrays.copyOf(views, 5) : views);
         // of about 100000 pixels, some are exactly between two blocks
         int tolerance = 3;
         helper.command("effect clear @a");
@@ -311,7 +618,7 @@ public class CaveTest implements FabricClientGameTest {
         int count = 0;
         // the views without portal only check the test itself
         int step = suffix.endsWith("_without_portal") ? 7 : 1;
-        for (int i = 0; i < views.length * 2; i += step) {
+        for (int i = 0; i < (suffix.startsWith("_one_way") ? views.length : views.length * 2); i += step) {
             float[] view = views[i % views.length];
             int centerX = i < views.length ? x : x + DISTANCE;
             // don't move through the portal

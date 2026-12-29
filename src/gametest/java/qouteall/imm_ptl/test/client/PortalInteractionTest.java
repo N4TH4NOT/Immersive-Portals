@@ -97,6 +97,28 @@ public class PortalInteractionTest implements FabricClientGameTest {
             setBlockInNether(helper, floorTarget, Blocks.AIR.defaultBlockState());
             helper.command("gamemode creative @a");
             
+            // place a block on the side that touches the portal
+            BlockPos touching = new BlockPos(0, 101, -3);
+            BlockPos inFront = new BlockPos(0, GROUND + 1, -2);
+            setBlockInNether(helper, touching, Blocks.STONE.defaultBlockState());
+            helper.command("item replace entity @p weapon.mainhand with minecraft:gold_block");
+            context.getInput().lookAt(180, 0);
+            context.waitTicks(5);
+            helper.screenshot("interaction_touching_outline");
+            context.getInput().pressKey(options -> options.keyUse);
+            context.waitTicks(10);
+            helper.screenshot("interaction_touching_placed");
+            boolean isPlaced = helper.server.computeOnServer(
+                server -> server.overworld().getBlockState(inFront).is(Blocks.GOLD_BLOCK)
+            ) && context.computeOnClient(client -> client.level.getBlockState(inFront).is(Blocks.GOLD_BLOCK));
+            if (!isPlaced) {
+                throw new AssertionError("The block was not placed in front of the portal");
+            }
+            expectBlock(context, helper, touching.south(), "the hidden block", state -> state.is(Blocks.BRICKS));
+            helper.onServer(server -> server.overworld().setBlockAndUpdate(inFront, Blocks.AIR.defaultBlockState()));
+            setBlockInNether(helper, touching, Blocks.AIR.defaultBlockState());
+            context.getInput().lookAt(180, 28);
+            
             // use a bucket
             helper.command("item replace entity @p weapon.mainhand with minecraft:lava_bucket");
             context.waitTicks(5);

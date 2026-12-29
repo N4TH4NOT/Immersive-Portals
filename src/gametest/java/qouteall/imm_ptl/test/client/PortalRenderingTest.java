@@ -291,8 +291,8 @@ public class PortalRenderingTest implements FabricClientGameTest {
                 helper.waitForRendering();
                 context.waitTicks(40);
                 BufferedImage image = helper.screenshot("glowing_and_particles");
-                checkHue(image, 0.44, 0.6, 42, "the campfire through the portal");
-                checkHue(image, 0.56, 0.62, 22, "the pig through the portal");
+                checkHue(image, 0.42, 0.663, 35, "the campfire through the portal");
+                checkHue(image, 0.54, 0.63, 0, "the pig through the portal");
             });
             
             helper.scene("underwater", x -> {
