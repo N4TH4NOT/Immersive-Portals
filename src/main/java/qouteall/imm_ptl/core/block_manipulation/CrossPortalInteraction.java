@@ -173,6 +173,56 @@ public class CrossPortalInteraction {
         return true;
     }
     
+    static void writePortals(FriendlyByteBuf buf, List<Portal> portals) {
+        buf.writeVarInt(portals.size());
+        portals.forEach(portal -> buf.writeUUID(portal.getUUID()));
+    }
+    
+    /** @return the portals between the player and the target. It's empty if the player can't reach them. */
+    static List<Portal> readPortals(FriendlyByteBuf buf, ServerPlayer player, double range) {
+        int portalNum = buf.readVarInt();
+        if (portalNum <= 0 || portalNum > MAX_PORTALS) {
+            LOGGER.error("Invalid cross-portal interaction packet from {}", player);
+            return List.of();
+        }
+        List<UUID> portalIds = new ArrayList<>();
+        for (int i = 0; i < portalNum; i++) {
+            portalIds.add(buf.readUUID());
+        }
+        List<Portal> portals = findPortals(player, portalIds, range + RANGE_TOLERANCE);
+        if (portals == null) {
+            LOGGER.error("Reject cross-portal interaction of {} through {}", player, portalIds);
+            return List.of();
+        }
+        return portals;
+    }
+    
+    private static @Nullable List<Portal> findPortals(ServerPlayer player, List<UUID> portalIds, double range) {
+        if (!BlockManipulationServer.canDoCrossPortalInteractionEvent.invoker().test(player)) {
+            return null;
+        }
+        
+        List<Portal> result = new ArrayList<>();
+        Level world = player.level();
+        Vec3 eyePos = player.getEyePosition();
+        for (UUID portalId : portalIds) {
+            Portal portal = IPMcHelper.findPortal(world, portalId);
+            if (portal == null || !portal.isInteractableBy(player) ||
+                portal.getDistanceToNearestPointInPortal(eyePos) > range
+            ) {
+                return null;
+            }
+            result.add(portal);
+            eyePos = portal.transformPoint(eyePos);
+            range *= portal.getScaling();
+            world = portal.getDestWorld();
+            if (world == null) {
+                return null;
+            }
+        }
+        return result;
+    }
+    
     public enum PacketType {
         ATTACK, INTERACT, STAB, PICK_ITEM
     }
@@ -184,19 +234,11 @@ public class CrossPortalInteraction {
         public static void processEntityInteractionPacket(ServerPlayer player, byte[] packetBytes) {
             FriendlyByteBuf buf = IPMcHelper.bytesToBuf(packetBytes);
             PacketType type = buf.readEnum(PacketType.class);
-            int portalNum = buf.readVarInt();
-            if (portalNum <= 0 || portalNum > MAX_PORTALS) {
-                LOGGER.error("Invalid cross-portal interaction packet from {}", player);
-                return;
-            }
-            List<UUID> portalIds = new ArrayList<>();
-            for (int i = 0; i < portalNum; i++) {
-                portalIds.add(buf.readUUID());
-            }
-            
-            List<Portal> portals = findPortals(player, portalIds);
-            if (portals == null) {
-                LOGGER.error("Reject cross-portal interaction of {} through {}", player, portalIds);
+            List<Portal> portals = readPortals(buf, player, Math.max(
+                player.entityInteractionRange(),
+                player.getAttackRangeWith(player.getMainHandItem()).effectiveMaxRange(player)
+            ));
+            if (portals.isEmpty()) {
                 return;
             }
             
@@ -226,34 +268,5 @@ public class CrossPortalInteraction {
             ));
         }
         
-        private static @Nullable List<Portal> findPortals(ServerPlayer player, List<UUID> portalIds) {
-            if (!BlockManipulationServer.canDoCrossPortalInteractionEvent.invoker().test(player)) {
-                return null;
-            }
-            
-            List<Portal> result = new ArrayList<>();
-            Level world = player.level();
-            Vec3 eyePos = player.getEyePosition();
-            double range = Math.max(
-                player.entityInteractionRange(),
-                player.getAttackRangeWith(player.getMainHandItem()).effectiveMaxRange(player)
-            ) + RANGE_TOLERANCE;
-            for (UUID portalId : portalIds) {
-                Portal portal = IPMcHelper.findPortal(world, portalId);
-                if (portal == null || !portal.isInteractableBy(player) ||
-                    portal.getDistanceToNearestPointInPortal(eyePos) > range
-                ) {
-                    return null;
-                }
-                result.add(portal);
-                eyePos = portal.transformPoint(eyePos);
-                range *= portal.getScaling();
-                world = portal.getDestWorld();
-                if (world == null) {
-                    return null;
-                }
-            }
-            return result;
-        }
     }
 }

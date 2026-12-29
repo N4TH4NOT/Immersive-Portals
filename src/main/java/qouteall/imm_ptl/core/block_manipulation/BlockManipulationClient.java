@@ -74,6 +74,9 @@ public class BlockManipulationClient {
     private static @Nullable Entity remotePointedEntity;
     private static List<Portal> portalsToPointedEntity = List.of();
     
+    /** The portals between the player and the block that the player points to */
+    private static List<Portal> portalsToPointedBlock = List.of();
+    
     /** A portal that is in the same place as the surface of a block is in front of it. */
     private static final double BLOCK_DISTANCE_TOLERANCE = 0.02;
     
@@ -111,6 +114,7 @@ public class BlockManipulationClient {
         remoteHitResult = null;
         remotePointedEntity = null;
         portalsToPointedEntity = List.of();
+        portalsToPointedBlock = List.of();
         
         LocalPlayer player = client.player;
         if (!BlockManipulationServer.canDoCrossPortalInteractionEvent.invoker().test(player)) {
@@ -196,6 +200,7 @@ public class BlockManipulationClient {
         if (blockHitResult != null && blockDistance < blockRange) {
             remoteHitResult = blockHitResult;
             remotePointedDim = blockWorld.dimension();
+            portalsToPointedBlock = List.copyOf(portals);
         }
     }
     
@@ -326,6 +331,15 @@ public class BlockManipulationClient {
         return result;
     }
     
+    static @Nullable Portal getPortalToPointedBlock() {
+        return portalsToPointedBlock.isEmpty() ? null : portalsToPointedBlock.getLast();
+    }
+    
+    /** The server needs to know the portals for placing blocks, see {@link PlacementAtPortal}. */
+    public static void writePortalsToPointedBlock(FriendlyByteBuf buf) {
+        CrossPortalInteraction.writePortals(buf, portalsToPointedBlock);
+    }
+    
     public static boolean isPointingToEntityBehindPortal(@Nullable Entity entity) {
         return entity != null && entity == remotePointedEntity;
     }
@@ -389,8 +403,7 @@ public class BlockManipulationClient {
     
     private static void writeHeader(FriendlyByteBuf buf, CrossPortalInteraction.PacketType type) {
         buf.writeEnum(type);
-        buf.writeVarInt(portalsToPointedEntity.size());
-        portalsToPointedEntity.forEach(portal -> buf.writeUUID(portal.getUUID()));
+        CrossPortalInteraction.writePortals(buf, portalsToPointedEntity);
     }
     
     /**

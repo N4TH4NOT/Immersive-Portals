@@ -45,11 +45,15 @@ import java.util.function.Predicate;
 public class BlockManipulationServer {
     private static final Logger LOGGER = LogUtils.getLogger();
     
+    /** @param portal the last portal between the player and the block, if it's known */
     public static record Context(
         ServerLevel world,
-        @Nullable BlockHitResult blockHitResult
+        @Nullable BlockHitResult blockHitResult,
+        @Nullable Portal portal
     ) {
-    
+        public Context(ServerLevel world, @Nullable BlockHitResult blockHitResult) {
+            this(world, blockHitResult, null);
+        }
     }
     
     public static final ThreadLocal<Context> REDIRECT_CONTEXT =
@@ -169,10 +173,13 @@ public class BlockManipulationServer {
             ServerLevel world = player.level().getServer().getLevel(dimension);
             Validate.notNull(world, "missing %s", dimension.identifier());
             
+            List<Portal> portals = CrossPortalInteraction.readPortals(buf, player, player.blockInteractionRange());
+            Portal portal = portals.isEmpty() || portals.getLast().getDestDim() != dimension ? null : portals.getLast();
+            
             withRedirect(
-                new Context(world, packet.hitResult()),
+                new Context(world, packet.hitResult(), portal),
                 () -> {
-                    doProcessUseItemOn(world, player, packet);
+                    doProcessUseItemOn(world, player, packet, portal);
                 }
             );
         }
@@ -251,7 +258,7 @@ public class BlockManipulationServer {
      */
     @IPVanillaCopy
     private static void doProcessUseItemOn(
-        ServerLevel world, ServerPlayer player, ServerboundUseItemOnPacket packet
+        ServerLevel world, ServerPlayer player, ServerboundUseItemOnPacket packet, @Nullable Portal portal
     ) {
         player.connection.ackBlockChangesUpTo(packet.sequence());
         InteractionHand hand = packet.hand();
@@ -301,6 +308,16 @@ public class BlockManipulationServer {
                 player,
                 dimension,
                 new ClientboundBlockUpdatePacket(world, offseted)
+            );
+        }
+        
+        if (portal != null && portal.level() instanceof ServerLevel portalWorld) {
+            // the client may have placed a block in front of the portal, see PlacementAtPortal
+            Vec3 hitPos = portal.inverseTransformPoint(blockHitResult.getLocation());
+            BlockPos.betweenClosedStream(new AABB(hitPos, hitPos).inflate(0.1)).forEach(
+                pos -> PacketRedirection.sendRedirectedMessage(
+                    player, portalWorld.dimension(), new ClientboundBlockUpdatePacket(portalWorld, pos.immutable())
+                )
             );
         }
     }

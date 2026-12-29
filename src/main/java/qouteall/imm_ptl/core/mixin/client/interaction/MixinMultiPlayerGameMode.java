@@ -202,6 +202,7 @@ public abstract class MixinMultiPlayerGameMode implements IEClientPlayerInteract
             else if (packet instanceof ServerboundUseItemOnPacket useItemOnPacket) {
                 FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
                 ServerboundUseItemOnPacket.STREAM_CODEC.encode(buf, useItemOnPacket);
+                BlockManipulationClient.writePortalsToPointedBlock(buf);
                 
                 return McRemoteProcedureCall.createPacketToSendToServer(
                     "qouteall.imm_ptl.core.block_manipulation.BlockManipulationServer.RemoteCallables.processUseItemOnPacket",
