@@ -466,6 +466,14 @@ public class ClientTeleportationManager {
             (tickTimeForTeleportation <= teleportTickTimeLimit);
     }
     
+    /**
+     * The server puts the player to another place, for example because of a command.
+     * The portals between the old and the new position are not crossed.
+     */
+    public static void onPositionSetByServer() {
+        lastPlayerEyePos = null;
+    }
+    
     public static void forceTeleportPlayer(ResourceKey<Level> toDimension, Vec3 destination) {
         LOGGER.info("client player force teleported {} {}", toDimension.identifier(), destination);
         

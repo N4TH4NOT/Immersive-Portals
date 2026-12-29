@@ -23,6 +23,7 @@ import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -46,6 +47,7 @@ import qouteall.q_misc_util.Helper;
 import qouteall.q_misc_util.my_util.CountDownInt;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Mixin(ClientPacketListener.class)
@@ -128,6 +130,10 @@ public abstract class MixinClientPacketListener implements IEClientPlayNetworkHa
             );
 
 //            ClientTeleportationManager.disableTeleportFor(2);
+        }
+        
+        if (!packet.relatives().containsAll(Set.of(Relative.X, Relative.Y, Relative.Z))) {
+            ClientTeleportationManager.onPositionSetByServer();
         }
         
         LOGGER.info(
